@@ -72,6 +72,20 @@ const UserSchema = new mongoose.Schema(
       default: ''
     },
 
+    subscription: {
+      planId: { type: mongoose.Schema.Types.ObjectId, ref: "Plan", default: null },
+      startDate: { type: Date, default: null },
+      endDate: { type: Date, default: null },
+    },
+    searchUsage: {
+      used: { type: Number, default: 0 },       
+      resetDate: { type: Date, default: null },  
+    },
+
+    subscriptionUsage: {
+      returnOrdersUsed: { type: Number, default: 0 }
+    },
+
     hasActiveSubscription: { type: Boolean, default: false },
     subscriptionExpireDate: { type: Date, default: null },
     blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
