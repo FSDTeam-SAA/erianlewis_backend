@@ -1,6 +1,8 @@
 const RoleType = Object.freeze({
   USER: 'USER',
-  ADMIN: 'ADMIN'
+  ADMIN: 'ADMIN',
+  LANDLORD: 'LANDLORD',
+  AGENT: 'AGENT',
 });
 
 export default RoleType;
