@@ -12,16 +12,28 @@ import {
 
 
 export const registerUser = async (req, res, next) => {
-  const { name, email, password } = req.body;
+  const { firstName, lastName, phone, email, password, confirmPassword } = req.body;
   try {
 
-    const data = await registerUserService({ name, email, password });
+    const data = await registerUserService({ firstName, lastName, phone, email, password, confirmPassword });
     generateResponse(res, 201, true, 'Registered user successfully!', data);
   }
 
   catch (error) {
 
-    if (error.message === 'User already registered.') {
+    if (error.message === 'First name and last name are required') {
+      generateResponse(res, 400, false, 'First name and last name are required', null);
+    }
+
+    else if (error.message === 'Email and password are required') {
+      generateResponse(res, 400, false, 'Email and password are required', null);
+    }
+
+    else if (error.message === 'Passwords do not match') {
+      generateResponse(res, 400, false, 'Passwords do not match', null);
+    }
+
+    else if (error.message === 'User already registered.') {
       generateResponse(res, 400, false, 'User already registered', null);
     }
 

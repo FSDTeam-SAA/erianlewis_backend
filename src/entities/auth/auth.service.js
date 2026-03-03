@@ -6,15 +6,24 @@ import verificationCodeTemplate from '../../lib/emailTemplates.js';
 
 
 export const registerUserService = async ({
-  name,
+  firstName,
+  lastName,
+  phone,
   email,
-  password
+  password,
+  confirmPassword
 }) => {
+  if (!firstName || !lastName) throw new Error('First name and last name are required');
+  if (!email || !password) throw new Error('Email and password are required');
+  if (password !== confirmPassword) throw new Error('Passwords do not match');
+
   const existingUser = await User.findOne({ email });
   if (existingUser) throw new Error('User already registered.');
 
   const newUser = new User({
-    name,
+    firstName,
+    lastName,
+    phone,
     email,
     password,
   });
@@ -22,7 +31,7 @@ export const registerUserService = async ({
   const user = await newUser.save();
 
   const { _id, role, profileImage } = user;
-  return { _id, name, email, role,  profileImage };
+  return { _id, firstName, lastName, phone, email, role, profileImage };
 };
 
 
