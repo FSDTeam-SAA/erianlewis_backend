@@ -1,13 +1,15 @@
-import express from 'express';
-import authRoutes from '../../entities/auth/auth.routes.js';
-import userRoutes from '../../entities/user/user.routes.js';
+import express from "express";
 
+import authRoutes from "../../entities/auth/auth.routes.js";
+import userRoutes from "../../entities/user/user.routes.js";
+import islandRoutes from "../../entities/island/island.routes.js";
+import rentalPropertyRoutes from "../../entities/rentalProperty/rentalProperty.routes.js";
 
 const router = express.Router();
 
-
-router.use('/v1/auth', authRoutes);
-router.use('/v1/user', userRoutes);
-
+router.use("/v1/auth", authRoutes);
+router.use("/v1/user", userRoutes);
+router.use("/v1/islands", islandRoutes);
+router.use("/v1/rental-properties", rentalPropertyRoutes);
 
 export default router;
