@@ -23,13 +23,10 @@ const parseBodyIfNeeded = (body) => {
 
   for (const field of maybeJsonFields) {
     if (typeof parsed[field] === "string") {
-      try {
-        parsed[field] = JSON.parse(parsed[field]);
-      } catch (_) {}
+      try { parsed[field] = JSON.parse(parsed[field]); } catch (_) {}
     }
   }
 
-  // convert numeric strings if present
   if (parsed.propertyTaxAnnual !== undefined) {
     const n = Number(parsed.propertyTaxAnnual);
     parsed.propertyTaxAnnual = Number.isNaN(n) ? 0 : n;
@@ -38,30 +35,36 @@ const parseBodyIfNeeded = (body) => {
   return parsed;
 };
 
+
 export const createRentalPropertyController = async (req, res) => {
   try {
-    const payload = parseBodyIfNeeded(req.body);
-    const property = await createRentalProperty(payload, req.files || []);
+    const payload  = parseBodyIfNeeded(req.body);
+    const userId   = req.user._id;
+    const property = await createRentalProperty(payload, req.files || [], userId);
     generateResponse(res, 201, true, "Rental property created successfully", property);
   } catch (error) {
-    generateResponse(res, 400, false, error.message || "Failed to create rental property", null);
+    const status = error.message.includes("limit reached") ? 403 : 400;
+    generateResponse(res, status, false, error.message || "Failed to create rental property", null);
   }
 };
 
+
 export const getAllRentalPropertiesController = async (req, res) => {
   try {
-    const { page, limit, search, date } = req.query;
-    const { properties, paginationInfo } = await getAllRentalProperties({ page, limit, search, date });
+    const { page, limit, search, date, mine } = req.query;
+    // ?mine=true → returns only the logged-in user's properties
+    const userId = mine === "true" ? req.user?._id : undefined;
+    const { properties, paginationInfo } = await getAllRentalProperties({ page, limit, search, date, userId });
     generateResponse(res, 200, true, "Rental properties fetched successfully", { properties, paginationInfo });
   } catch (error) {
     generateResponse(res, 500, false, "Failed to fetch rental properties", null);
   }
 };
 
+
 export const getRentalPropertyByIdController = async (req, res) => {
   try {
-    const { id } = req.params;
-    const property = await getRentalPropertyById(id);
+    const property = await getRentalPropertyById(req.params.id);
     generateResponse(res, 200, true, "Rental property fetched successfully", property);
   } catch (error) {
     const status = error.message.includes("not found") ? 404 : 500;
@@ -69,33 +72,34 @@ export const getRentalPropertyByIdController = async (req, res) => {
   }
 };
 
+
 export const updateRentalPropertyController = async (req, res) => {
   try {
-    const { id } = req.params;
-    const replacePhotos = String(req.query.replacePhotos || "false") === "true";
-    const payload = parseBodyIfNeeded(req.body);
+    const { id }         = req.params;
+    const replacePhotos  = String(req.query.replacePhotos || "false") === "true";
+    const payload        = parseBodyIfNeeded(req.body);
+    const userId         = req.user._id;
 
-    const property = await updateRentalProperty({
-      id,
-      payload,
-      files: req.files || [],
-      replacePhotos,
-    });
-
+    const property = await updateRentalProperty({ id, payload, files: req.files || [], replacePhotos, userId });
     generateResponse(res, 200, true, "Rental property updated successfully", property);
   } catch (error) {
-    const status = error.message.includes("not found") ? 404 : 400;
+    const status = error.message.includes("not found") ? 404
+                 : error.message.includes("not authorized") ? 403
+                 : 400;
     generateResponse(res, status, false, error.message || "Failed to update rental property", null);
   }
 };
 
+
 export const deleteRentalPropertyController = async (req, res) => {
   try {
-    const { id } = req.params;
-    await deleteRentalProperty(id);
+    const userId = req.user._id;
+    await deleteRentalProperty(req.params.id, userId);
     generateResponse(res, 200, true, "Rental property deleted successfully", null);
   } catch (error) {
-    const status = error.message.includes("not found") ? 404 : 500;
+    const status = error.message.includes("not found") ? 404
+                 : error.message.includes("not authorized") ? 403
+                 : 500;
     generateResponse(res, status, false, error.message || "Failed to delete rental property", null);
   }
 };

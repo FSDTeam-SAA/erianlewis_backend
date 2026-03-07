@@ -148,6 +148,9 @@ const RentalPropertySchema = new Schema(
 
     unitDetails: { type: [UnitDetailSchema], default: [] },
     photos: { type: [PhotoSchema], default: [] },
+
+    // owner — LANDLORD or AGENT who created this property
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   },
   { timestamps: true }
 );

@@ -6,15 +6,18 @@ import {
   getRentalPropertyByIdController,
   updateRentalPropertyController,
 } from "./rentalProperty.controller.js";
-
 import { upload } from "../../core/middlewares/multer.js";
+import { verifyToken, adminMiddleware } from "../../core/middlewares/authMiddleware.js";
 
 const router = express.Router();
 
-router.post("/", upload.array("photos", 10), createRentalPropertyController);
-router.get("/", getAllRentalPropertiesController);
+// Public — anyone can browse properties
+router.get("/",    getAllRentalPropertiesController);
 router.get("/:id", getRentalPropertyByIdController);
-router.put("/:id", upload.array("photos", 10), updateRentalPropertyController);
-router.delete("/:id", deleteRentalPropertyController);
+
+// Protected — only LANDLORD / AGENT (fully active account)
+router.post(  "/",    verifyToken, upload.array("photos", 10), createRentalPropertyController);
+router.put(   "/:id", verifyToken, upload.array("photos", 10), updateRentalPropertyController);
+router.delete("/:id", verifyToken,                             deleteRentalPropertyController);
 
 export default router;

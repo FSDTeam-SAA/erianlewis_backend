@@ -29,3 +29,9 @@ export const emailTo = process.env.EMAIL_TO;
 export const cloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME;
 export const cloudinaryApiKey = process.env.CLOUDINARY_API_KEY;
 export const cloudinarySecret = process.env.CLOUDINARY_API_SECRET;
+
+// Stripe / client config
+export const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+  // ← add this
+export const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+export const clientUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
