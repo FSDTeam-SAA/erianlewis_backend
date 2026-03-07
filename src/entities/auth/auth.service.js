@@ -103,6 +103,7 @@ export const registerUserService = async (payload) => {
     metadata: {
       userId: user._id.toString(),
       planId: plan._id.toString(),
+      billingCycle: plan.billingCycle,
     },
     success_url: `${clientUrl}/register/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url:  `${clientUrl}/register/cancelled`,
