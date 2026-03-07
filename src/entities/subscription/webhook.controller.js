@@ -31,9 +31,10 @@ export const stripeWebhook = async (req, res) => {
 
   try {
     const session = event.data.object;
-    const { userId, planId, billingCycle } = session.metadata || {};
+    const { userId, planId } = session.metadata || {};
+    let { billingCycle } = session.metadata || {};
 
-    if (!userId || !planId || !billingCycle) {
+    if (!userId || !planId) {
       return res.status(400).send('Missing metadata in session');
     }
 
@@ -44,6 +45,11 @@ export const stripeWebhook = async (req, res) => {
 
     if (!user) return res.status(400).send('User not found');
     if (!plan) return res.status(400).send('Plan not found');
+
+    // Fallback: if billingCycle missing in metadata, use plan.billingCycle
+    if (!billingCycle) {
+      billingCycle = plan.billingCycle;
+    }
 
     // Calculate subscription dates
     const startDate = new Date();
