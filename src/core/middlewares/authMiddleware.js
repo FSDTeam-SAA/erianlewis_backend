@@ -63,6 +63,28 @@ const adminMiddleware = (req, res, next) => {
   next();
 };
 
+export const landlordMiddleware = (req, res, next) => {
+  if (!req.user) return generateResponse(res, 401, false, 'Unauthorized', null);
+  if (req.user.role !== RoleType.LANDLORD) return generateResponse(res, 403, false, 'Landlord access only', null);
+  next();
+};
+
+
+export const agentMiddleware = (req, res, next) => {
+  if (!req.user) return generateResponse(res, 401, false, 'Unauthorized', null);
+  if (req.user.role !== RoleType.AGENT) return generateResponse(res, 403, false, 'Agent access only', null);
+  next();
+};
+
+
+// Allows both LANDLORD and AGENT
+export const landlordOrAgentMiddleware = (req, res, next) => {
+  if (!req.user) return generateResponse(res, 401, false, 'Unauthorized', null);
+  if (![RoleType.LANDLORD, RoleType.AGENT].includes(req.user.role)) {
+    return generateResponse(res, 403, false, 'Landlord or Agent access only', null);
+  }
+  next();
+};
 
 const userAdminMiddleware = (req, res, next) => {
   const { role } = req.user || {};
