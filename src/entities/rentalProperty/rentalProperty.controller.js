@@ -5,20 +5,19 @@ import {
   getAllRentalProperties,
   getRentalPropertyById,
   updateRentalProperty,
+  adminGetAllListingsService,
+  disableListingService,
+  enableListingService,
+  adminDeleteListingService,
 } from "./rentalProperty.service.js";
 
 const parseBodyIfNeeded = (body) => {
   const parsed = { ...body };
 
   const maybeJsonFields = [
-    "basicInformation",
-    "location",
-    "propertyDetails",
-    "rentalTerms",
-    "amenities",
-    "propertyFeatures",
-    "utilitiesInfrastructure",
-    "unitDetails",
+    "basicInformation", "location", "propertyDetails",
+    "rentalTerms", "amenities", "propertyFeatures",
+    "utilitiesInfrastructure", "unitDetails",
   ];
 
   for (const field of maybeJsonFields) {
@@ -51,11 +50,10 @@ export const createRentalPropertyController = async (req, res) => {
 
 export const getAllRentalPropertiesController = async (req, res) => {
   try {
-    const { page, limit, search, date, mine } = req.query;
-    // ?mine=true → returns only the logged-in user's properties
+    const { page, limit, search, date, mine, island, status, type } = req.query;
     const userId = mine === "true" ? req.user?._id : undefined;
-    const { properties, paginationInfo } = await getAllRentalProperties({ page, limit, search, date, userId });
-    generateResponse(res, 200, true, "Rental properties fetched successfully", { properties, paginationInfo });
+    const data = await getAllRentalProperties({ page, limit, search, date, userId, island, status, type });
+    generateResponse(res, 200, true, "Rental properties fetched successfully", data);
   } catch (error) {
     generateResponse(res, 500, false, "Failed to fetch rental properties", null);
   }
@@ -75,15 +73,15 @@ export const getRentalPropertyByIdController = async (req, res) => {
 
 export const updateRentalPropertyController = async (req, res) => {
   try {
-    const { id }         = req.params;
-    const replacePhotos  = String(req.query.replacePhotos || "false") === "true";
-    const payload        = parseBodyIfNeeded(req.body);
-    const userId         = req.user._id;
+    const { id }        = req.params;
+    const replacePhotos = String(req.query.replacePhotos || "false") === "true";
+    const payload       = parseBodyIfNeeded(req.body);
+    const userId        = req.user._id;
 
     const property = await updateRentalProperty({ id, payload, files: req.files || [], replacePhotos, userId });
     generateResponse(res, 200, true, "Rental property updated successfully", property);
   } catch (error) {
-    const status = error.message.includes("not found") ? 404
+    const status = error.message.includes("not found")     ? 404
                  : error.message.includes("not authorized") ? 403
                  : 400;
     generateResponse(res, status, false, error.message || "Failed to update rental property", null);
@@ -97,9 +95,55 @@ export const deleteRentalPropertyController = async (req, res) => {
     await deleteRentalProperty(req.params.id, userId);
     generateResponse(res, 200, true, "Rental property deleted successfully", null);
   } catch (error) {
-    const status = error.message.includes("not found") ? 404
+    const status = error.message.includes("not found")     ? 404
                  : error.message.includes("not authorized") ? 403
                  : 500;
     generateResponse(res, status, false, error.message || "Failed to delete rental property", null);
+  }
+};
+
+
+// ─── ADMIN ───────────────────────────────────
+
+export const adminGetAllListingsController = async (req, res, next) => {
+  try {
+    const { page, limit, search, island, status, type, date } = req.query;
+    const data = await adminGetAllListingsService({ page, limit, search, island, status, type, date });
+    generateResponse(res, 200, true, "Listings fetched successfully", data);
+  } catch (error) { next(error); }
+};
+
+
+export const disableListingController = async (req, res, next) => {
+  try {
+    const data = await disableListingService(req.params.id);
+    generateResponse(res, 200, true, "Listing disabled", data);
+  } catch (error) {
+    if (error.message === "Rental property not found")    return generateResponse(res, 404, false, error.message, null);
+    if (error.message === "Property is already disabled") return generateResponse(res, 400, false, error.message, null);
+    next(error);
+  }
+};
+
+
+export const enableListingController = async (req, res, next) => {
+  try {
+    const data = await enableListingService(req.params.id);
+    generateResponse(res, 200, true, "Listing enabled", data);
+  } catch (error) {
+    if (error.message === "Rental property not found")  return generateResponse(res, 404, false, error.message, null);
+    if (error.message === "Property is already active") return generateResponse(res, 400, false, error.message, null);
+    next(error);
+  }
+};
+
+
+export const adminDeleteListingController = async (req, res, next) => {
+  try {
+    await adminDeleteListingService(req.params.id);
+    generateResponse(res, 200, true, "Listing deleted", null);
+  } catch (error) {
+    if (error.message === "Rental property not found") return generateResponse(res, 404, false, error.message, null);
+    next(error);
   }
 };

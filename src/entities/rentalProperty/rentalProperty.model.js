@@ -151,6 +151,16 @@ const RentalPropertySchema = new Schema(
 
     // owner — LANDLORD or AGENT who created this property
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+
+    // listing status
+    status: {
+      type: String,
+      enum: ['active', 'disabled'],
+      default: 'active',
+    },
+
+    // view count — incremented each time someone views the property
+    views: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

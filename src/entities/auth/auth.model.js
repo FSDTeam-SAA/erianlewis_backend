@@ -61,7 +61,7 @@ const UserSchema = new mongoose.Schema(
     // null            = USER (no payment needed)
     accountStatus: {
       type: String,
-      enum: ['pending_payment', 'active'],
+      enum: ['pending_payment', 'active', 'suspended'],
       default: null,
     },
 
