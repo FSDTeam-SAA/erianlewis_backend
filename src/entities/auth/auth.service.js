@@ -103,7 +103,6 @@ export const registerUserService = async (payload) => {
     metadata: {
       userId: user._id.toString(),
       planId: plan._id.toString(),
-      billingCycle: plan.billingCycle,
     },
     success_url: `${clientUrl}/register/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url:  `${clientUrl}/register/cancelled`,
@@ -193,6 +192,10 @@ export const loginUserService = async ({ email, password }) => {
 
   if (user.accountStatus === 'pending_payment') {
     throw new Error('Payment pending. Please complete your subscription to login');
+  }
+
+  if (user.accountStatus === 'suspended') {
+    throw new Error('Your account has been suspended. Please contact support.');
   }
 
   const payload      = { _id: user._id, role: user.role };

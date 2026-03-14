@@ -18,11 +18,11 @@ const router = express.Router();
 router.get('/property/:propertyId', getPropertyReviews);
 
 // User
-router.post('/',        verifyToken, createReview);
-router.get ('/my',      verifyToken, getMyReviews);
-router.get ('/:id',     verifyToken, getSingleReview);
-router.put ('/:id',     verifyToken, updateReview);
-router.delete('/:id',   verifyToken, deleteReview);
+router.post('/', verifyToken, createReview);
+router.get ('/my', verifyToken, getMyReviews);
+router.get ('/:id', verifyToken, getSingleReview);
+router.put ('/:id', verifyToken, updateReview);
+router.delete('/:id', verifyToken, deleteReview);
 
 // Admin
 router.get   ('/admin/all',        verifyToken, adminMiddleware, adminGetAllReviews);

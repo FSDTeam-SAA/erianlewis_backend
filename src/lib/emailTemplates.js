@@ -137,3 +137,25 @@ export const getPaymentSuccessForAdminTemplate = ({ name, email, phone, eventId,
     </div>
   `;
 };
+
+
+// ─── INQUIRY TEMPLATES ───────────────────────────────────────
+
+/**
+ * Email sent to SENDER when landlord/agent replies
+ */
+export const getOwnerReplyTemplate = ({ senderName, ownerName, propertyTitle, replyMessage, originalMessage }) => `
+  <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; border: 1px solid #ddd; padding: 24px; border-radius: 10px; background: #f9f9f9;">
+    <h2 style="color: #333;">💬 Reply from Property Owner</h2>
+    <p>Hi <strong>${senderName}</strong>,</p>
+    <p><strong>${ownerName}</strong> has replied to your inquiry about <strong>${propertyTitle}</strong>.</p>
+
+    <p style="color:#555;"><strong>Their reply:</strong></p>
+    <p style="background:#fff; padding:12px; border-left: 4px solid #007BFF; border-radius:4px;">${replyMessage}</p>
+
+    <p style="color:#555; margin-top:16px;"><strong>Your original message:</strong></p>
+    <p style="background:#fff; padding:12px; border-left: 4px solid #ccc; border-radius:4px; color:#888;">${originalMessage}</p>
+
+    <p style="color:#aaa; font-size:12px; margin-top:20px;">Thank you for using our platform.</p>
+  </div>
+`;
