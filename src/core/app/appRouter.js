@@ -8,7 +8,8 @@ import subscriptionRoutes   from "../../entities/subscription/subscription.route
 import appointmentRoutes    from "../../entities/appointment/appointment.routes.js";
 import reviewRoutes         from "../../entities/review/review.routes.js";
 import inquiryRoutes        from "../../entities/inquiry/inquiry.routes.js";
-
+import securityFlagRoutes   from "../../entities/securityFlag/securityFlag.routes.js";
+import settingsRoutes        from "../../entities/settings/settings.routes.js";
 const router = express.Router();
 
 router.use("/v1/auth",authRoutes);
@@ -20,5 +21,7 @@ router.use("/v1/subscription",subscriptionRoutes);
 router.use("/v1/appointments", appointmentRoutes);
 router.use("/v1/reviews",reviewRoutes);
 router.use("/v1/inquiries", inquiryRoutes);
+router.use("/v1/security-flags", securityFlagRoutes);
+router.use("/v1/settings",            settingsRoutes);
 
 export default router;
