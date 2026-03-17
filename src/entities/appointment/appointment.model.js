@@ -26,7 +26,7 @@ const AvailabilitySchema = new mongoose.Schema({
 export const Availability = mongoose.model('Availability', AvailabilitySchema);
 
 
-// Blocked dates — a landlord/agent can block specific dates
+
 const BlockedDateSchema = new mongoose.Schema({
   owner:  { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   date:   { type: Date, required: true },
@@ -36,12 +36,11 @@ const BlockedDateSchema = new mongoose.Schema({
 export const BlockedDate = mongoose.model('BlockedDate', BlockedDateSchema);
 
 
-// Appointment — booked by anyone (USER or guest), assigned to a property + owner
 const AppointmentSchema = new mongoose.Schema({
   property: { type: mongoose.Schema.Types.ObjectId, ref: 'RentalProperty', required: true },
   owner:    { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, // landlord/agent
 
-  // customer info (can be a registered user or walk-in guest)
+
   bookedBy:     { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   customerName: { type: String, required: true },
   email:        { type: String, required: true },

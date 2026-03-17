@@ -50,9 +50,9 @@ export const createRentalPropertyController = async (req, res) => {
 
 export const getAllRentalPropertiesController = async (req, res) => {
   try {
-    const { page, limit, search, date, mine, island, status, type } = req.query;
+    const { page, limit, search, date, mine, island, status, type, listingType } = req.query;
     const userId = mine === "true" ? req.user?._id : undefined;
-    const data = await getAllRentalProperties({ page, limit, search, date, userId, island, status, type });
+    const data = await getAllRentalProperties({ page, limit, search, date, userId, island, status, type, listingType });
     generateResponse(res, 200, true, "Rental properties fetched successfully", data);
   } catch (error) {
     generateResponse(res, 500, false, "Failed to fetch rental properties", null);
@@ -107,8 +107,8 @@ export const deleteRentalPropertyController = async (req, res) => {
 
 export const adminGetAllListingsController = async (req, res, next) => {
   try {
-    const { page, limit, search, island, status, type, date } = req.query;
-    const data = await adminGetAllListingsService({ page, limit, search, island, status, type, date });
+    const { page, limit, search, island, status, type, date, listingType } = req.query;
+    const data = await adminGetAllListingsService({ page, limit, search, island, status, type, date, listingType });
     generateResponse(res, 200, true, "Listings fetched successfully", data);
   } catch (error) { next(error); }
 };
