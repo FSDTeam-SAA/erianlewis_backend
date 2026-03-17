@@ -1,5 +1,6 @@
 import Settings from './settings.model.js';
 import cloudinary, { cloudinaryUpload } from '../../lib/cloudinaryUpload.js';
+import { createAuditLog } from '../auditLog/auditLog.helper.js';
 
 const getOrCreate = async () => {
   let doc = await Settings.findOne({ singleton: true });
@@ -77,5 +78,13 @@ export const saveSettingsService = async (adminId, body, files) => {
 
   doc.updatedBy = adminId;
   await doc.save();
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: '', role: 'ADMIN' },
+    action:  'config_updated',
+    entity:  { type: 'platform_config', id: null, label: 'settings' },
+    details: {},
+  });
+
   return doc.populate('updatedBy', 'firstName lastName email');
 };

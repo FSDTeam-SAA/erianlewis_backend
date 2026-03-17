@@ -12,7 +12,7 @@ import securityFlagRoutes   from "../../entities/securityFlag/securityFlag.route
 import settingsRoutes        from "../../entities/settings/settings.routes.js";
 import onboardingRoutes      from "../../entities/onboarding/onboarding.routes.js";
 import communicationLogRoutes from "../../entities/communicationLog/communicationLog.routes.js";
-
+import auditLogRoutes         from "../../entities/auditLog/auditLog.routes.js";
 const router = express.Router();
 
 router.use("/v1/auth",authRoutes);
@@ -28,4 +28,5 @@ router.use("/v1/security-flags", securityFlagRoutes);
 router.use("/v1/settings",settingsRoutes);
 router.use("/v1/onboarding", onboardingRoutes);
 router.use("/v1/communication-logs",  communicationLogRoutes);
+router.use("/v1/audit-logs",          auditLogRoutes);
 export default router;

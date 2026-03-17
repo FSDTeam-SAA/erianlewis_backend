@@ -116,7 +116,7 @@ export const adminGetAllListingsController = async (req, res, next) => {
 
 export const disableListingController = async (req, res, next) => {
   try {
-    const data = await disableListingService(req.params.id);
+    const data = await disableListingService(req.params.id, req.user._id, req.user.email);
     generateResponse(res, 200, true, "Listing disabled", data);
   } catch (error) {
     if (error.message === "Rental property not found")    return generateResponse(res, 404, false, error.message, null);
@@ -128,7 +128,7 @@ export const disableListingController = async (req, res, next) => {
 
 export const enableListingController = async (req, res, next) => {
   try {
-    const data = await enableListingService(req.params.id);
+    const data = await enableListingService(req.params.id, req.user._id, req.user.email);
     generateResponse(res, 200, true, "Listing enabled", data);
   } catch (error) {
     if (error.message === "Rental property not found")  return generateResponse(res, 404, false, error.message, null);
@@ -140,7 +140,7 @@ export const enableListingController = async (req, res, next) => {
 
 export const adminDeleteListingController = async (req, res, next) => {
   try {
-    await adminDeleteListingService(req.params.id);
+    await adminDeleteListingService(req.params.id, req.user._id, req.user.email);
     generateResponse(res, 200, true, "Listing deleted", null);
   } catch (error) {
     if (error.message === "Rental property not found") return generateResponse(res, 404, false, error.message, null);

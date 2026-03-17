@@ -33,7 +33,7 @@ export const getFlagById = async (req, res, next) => {
 
 export const createFlag = async (req, res, next) => {
   try {
-    const data = await createFlagService(req.user._id, req.body);
+    const data = await createFlagService(req.user._id, req.user.email, req.body);
     return generateResponse(res, 201, true, 'Security flag created', data);
   } catch (error) {
     const clientErrors = [
@@ -61,7 +61,7 @@ export const updateFlag = async (req, res, next) => {
 
 export const resolveFlag = async (req, res, next) => {
   try {
-    const data = await resolveFlagService(req.params.id, req.user._id);
+    const data = await resolveFlagService(req.params.id, req.user._id, req.user.email);
     return generateResponse(res, 200, true, 'Flag resolved', data);
   } catch (error) {
     if (error.message === 'Security flag not found') return generateResponse(res, 404, false, error.message, null);

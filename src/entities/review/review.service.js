@@ -1,4 +1,5 @@
 import Review from './review.model.js';
+import { createAuditLog } from '../auditLog/auditLog.helper.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
 
@@ -60,6 +61,8 @@ export const getPropertyReviewsService = async (propertyId, { page = 1, limit = 
 
 
 /**
+
+/**
  * Get all reviews by the logged-in user
  */
 export const getMyReviewsService = async (userId) => {
@@ -80,9 +83,7 @@ export const getSingleReviewService = async (reviewId, userId, isAdmin = false) 
   return review;
 };
 
-/**
- * Update own review
- */
+
 export const updateReviewService = async (userId, reviewId, { rating, comment }) => {
   const review = await Review.findOne({ _id: reviewId, user: userId });
   if (!review) throw new Error('Review not found');
@@ -136,12 +137,20 @@ export const adminGetAllReviewsService = async ({ page = 1, limit = 10, status, 
 /**
  * Admin — toggle review visibility (hide / unhide)
  */
-export const toggleReviewStatusService = async (reviewId) => {
+export const toggleReviewStatusService = async (reviewId, adminId, adminEmail) => {
   const review = await Review.findById(reviewId);
   if (!review) throw new Error('Review not found');
 
   review.status = review.status === 'visible' ? 'hidden' : 'visible';
   await review.save();
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  review.status === 'hidden' ? 'review_hidden' : 'review_visible',
+    entity:  { type: 'review', id: reviewId, label: '' },
+    details: { newStatus: review.status },
+  });
+
   return review;
 };
 
@@ -149,9 +158,17 @@ export const toggleReviewStatusService = async (reviewId) => {
 /**
  * Admin — delete any review
  */
-export const adminDeleteReviewService = async (reviewId) => {
+export const adminDeleteReviewService = async (reviewId, adminId, adminEmail) => {
   const review = await Review.findById(reviewId);
   if (!review) throw new Error('Review not found');
   await Review.findByIdAndDelete(reviewId);
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'inquiry_deleted',
+    entity:  { type: 'review', id: reviewId, label: '' },
+    details: {},
+  });
+
   return true;
 };

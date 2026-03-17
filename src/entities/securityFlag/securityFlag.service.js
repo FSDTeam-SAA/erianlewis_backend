@@ -2,6 +2,7 @@ import SecurityFlag from './securityFlag.model.js';
 import User from '../auth/auth.model.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
+import { createAuditLog } from '../auditLog/auditLog.helper.js';
 
 
 // populate helper — gets full user info + island + plan + listing count
@@ -79,7 +80,7 @@ export const getFlagByIdService = async (flagId) => {
 /**
  * Create flag — admin searches user by email/name then flags them
  */
-export const createFlagService = async (adminId, { userId, flagType, severity, description }) => {
+export const createFlagService = async (adminId, adminEmail, { userId, flagType, severity, description }) => {
   if (!userId)   throw new Error('User is required');
   if (!flagType) throw new Error('Flag type is required');
   if (!severity) throw new Error('Severity is required');
@@ -96,6 +97,13 @@ export const createFlagService = async (adminId, { userId, flagType, severity, d
     flagType:    flagType.trim(),
     severity,
     description: description || '',
+  });
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'security_flag_created',
+    entity:  { type: 'security_flag', id: flag._id, label: user.email },
+    details: { flagType, severity },
   });
 
   return populateFlag(SecurityFlag.findById(flag._id));
@@ -124,7 +132,7 @@ export const updateFlagService = async (flagId, { flagType, severity, descriptio
 /**
  * Resolve flag
  */
-export const resolveFlagService = async (flagId, adminId) => {
+export const resolveFlagService = async (flagId, adminId, adminEmail) => {
   const flag = await SecurityFlag.findById(flagId);
   if (!flag) throw new Error('Security flag not found');
   if (flag.resolved) throw new Error('Flag is already resolved');
@@ -133,6 +141,13 @@ export const resolveFlagService = async (flagId, adminId) => {
   flag.resolvedBy = adminId;
   flag.resolvedAt = new Date();
   await flag.save();
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'security_flag_resolved',
+    entity:  { type: 'security_flag', id: flagId, label: '' },
+    details: {},
+  });
 
   return populateFlag(SecurityFlag.findById(flagId));
 };
