@@ -87,16 +87,17 @@ export const createRentalProperty = async (payload, files, userId) => {
  * Get all rental properties
  * Filters: search, island, status, type, date, userId (for ?mine=true)
  */
-export const getAllRentalProperties = async ({ page = 1, limit = 10, search, date, userId, island, status, type }) => {
+export const getAllRentalProperties = async ({ page = 1, limit = 10, search, date, userId, island, status, type, listingType }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = buildSearchFilter(search, date);
 
-  if (userId)  filter.createdBy          = userId;
-  if (island)  filter["location.island"] = island;
-  if (status)  filter.status             = status;
-  if (type)    filter["basicInformation.propertyType"] = { $regex: type, $options: "i" };
+  if (userId)      filter.createdBy          = userId;
+  if (island)      filter["location.island"] = island;
+  if (status)      filter.status             = status;
+  if (type)        filter["basicInformation.propertyType"] = { $regex: type, $options: "i" };
+  if (listingType) filter.listingType        = listingType;
 
   const total = await RentalProperty.countDocuments(filter);
 
@@ -189,15 +190,16 @@ export const deleteRentalProperty = async (id, userId) => {
 /**
  * Admin — get all listings with filters: search, island, status, type
  */
-export const adminGetAllListingsService = async ({ page = 1, limit = 10, search, island, status, type, date }) => {
+export const adminGetAllListingsService = async ({ page = 1, limit = 10, search, island, status, type, date, listingType }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = buildSearchFilter(search, date);
 
-  if (island) filter["location.island"] = island;
-  if (status) filter.status             = status;
-  if (type)   filter["basicInformation.propertyType"] = { $regex: type, $options: "i" };
+  if (island)      filter["location.island"] = island;
+  if (status)      filter.status             = status;
+  if (type)        filter["basicInformation.propertyType"] = { $regex: type, $options: "i" };
+  if (listingType) filter.listingType        = listingType;
 
   const total = await RentalProperty.countDocuments(filter);
 

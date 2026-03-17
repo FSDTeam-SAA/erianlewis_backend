@@ -8,11 +8,11 @@ const StepSchema = new mongoose.Schema({
   enabled:     { type: Boolean, default: true },
   required:    { type: Boolean, default: true },
 
-  // editable content admin can change
+
   content: {
     title:    { type: String, default: '' },
     subtitle: { type: String, default: '' },
-    body:     { type: String, default: '' }, // extra description/instructions
+    body:     { type: String, default: '' }, 
   },
 }, { _id: false });
 
