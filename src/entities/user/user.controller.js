@@ -114,7 +114,7 @@ export const adminUpdateUserController = async (req, res) => {
 
 export const adminDeleteUserController = async (req, res) => {
   try {
-    await adminDeleteUser(req.params.id);
+    await adminDeleteUser(req.params.id, req.user._id, req.user.email);
     generateResponse(res, 200, true, "User deleted successfully", null);
   } catch (error) {
     const status = error.message === 'User not found' ? 404 : 500;
@@ -231,7 +231,7 @@ export const getAllAccountsController = async (req, res, next) => {
 // Admin — suspend user
 export const suspendUserController = async (req, res, next) => {
   try {
-    const data = await suspendUserService(req.params.id);
+    const data = await suspendUserService(req.params.id, req.user._id, req.user.email);
     return generateResponse(res, 200, true, 'User suspended', data);
   } catch (error) {
     if (error.message === 'User not found')          return generateResponse(res, 404, false, error.message, null);
@@ -245,7 +245,7 @@ export const suspendUserController = async (req, res, next) => {
 // Admin — unsuspend user
 export const unsuspendUserController = async (req, res, next) => {
   try {
-    const data = await unsuspendUserService(req.params.id);
+    const data = await unsuspendUserService(req.params.id, req.user._id, req.user.email);
     return generateResponse(res, 200, true, 'User unsuspended', data);
   } catch (error) {
     if (error.message === 'User not found')         return generateResponse(res, 404, false, error.message, null);

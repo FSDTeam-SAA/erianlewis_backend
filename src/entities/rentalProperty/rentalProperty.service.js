@@ -3,6 +3,7 @@ import User from "../auth/auth.model.js";
 import { createPaginationInfo } from "../../lib/pagination.js";
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
 import RoleType from "../../lib/types.js";
+import { createAuditLog } from "../auditLog/auditLog.helper.js";
 
 const CLOUDINARY_FOLDER = "rental-properties";
 const PAID_ROLES = [RoleType.LANDLORD, RoleType.AGENT];
@@ -217,13 +218,21 @@ export const adminGetAllListingsService = async ({ page = 1, limit = 10, search,
 /**
  * Admin — disable a listing
  */
-export const disableListingService = async (id) => {
+export const disableListingService = async (id, adminId, adminEmail) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
   if (property.status === "disabled") throw new Error("Property is already disabled");
 
   property.status = "disabled";
   await property.save();
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'listing_disabled',
+    entity:  { type: 'property', id: id, label: property.basicInformation?.propertyTitle || '' },
+    details: {},
+  });
+
   return property;
 };
 
@@ -231,13 +240,21 @@ export const disableListingService = async (id) => {
 /**
  * Admin — enable a listing
  */
-export const enableListingService = async (id) => {
+export const enableListingService = async (id, adminId, adminEmail) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
   if (property.status === "active") throw new Error("Property is already active");
 
   property.status = "active";
   await property.save();
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'listing_enabled',
+    entity:  { type: 'property', id: id, label: property.basicInformation?.propertyTitle || '' },
+    details: {},
+  });
+
   return property;
 };
 
@@ -245,12 +262,20 @@ export const enableListingService = async (id) => {
 /**
  * Admin — delete any listing
  */
-export const adminDeleteListingService = async (id) => {
+export const adminDeleteListingService = async (id, adminId, adminEmail) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
 
   const publicIds = (property.photos || []).map((p) => p.publicId);
   await deletePhotosByPublicIds(publicIds);
   await RentalProperty.findByIdAndDelete(id);
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'listing_deleted',
+    entity:  { type: 'property', id: id, label: property.basicInformation?.propertyTitle || '' },
+    details: {},
+  });
+
   return true;
 };

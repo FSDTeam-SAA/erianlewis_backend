@@ -1,4 +1,5 @@
 import { createFilter, createPaginationInfo } from "../../lib/pagination.js";
+import { createAuditLog } from '../auditLog/auditLog.helper.js';
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
 import User from "../auth/auth.model.js";
 import RoleType from "../../lib/types.js";
@@ -128,9 +129,17 @@ export const adminUpdateUser = async ({ id, ...updateData }) => {
 
 
 // Admin — delete any user
-export const adminDeleteUser = async (userId) => {
+export const adminDeleteUser = async (userId, adminId, adminEmail) => {
   const deletedUser = await User.findByIdAndDelete(userId);
   if (!deletedUser) throw new Error('User not found');
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'account_deleted',
+    entity:  { type: 'user', id: userId, label: deletedUser.email },
+    details: { userName: `${deletedUser.firstName} ${deletedUser.lastName}` },
+  });
+
   return true;
 };
 
@@ -360,7 +369,7 @@ export const getAllAccountsService = async ({ page = 1, limit = 10, search, role
 
 
 // Admin — Suspend a user
-export const suspendUserService = async (userId) => {
+export const suspendUserService = async (userId, adminId, adminEmail) => {
   const user = await User.findById(userId);
   if (!user) throw new Error('User not found');
   if (user.role === RoleType.ADMIN) throw new Error('Cannot suspend an admin');
@@ -368,18 +377,33 @@ export const suspendUserService = async (userId) => {
 
   user.accountStatus = 'suspended';
   await user.save({ validateBeforeSave: false });
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'account_suspended',
+    entity:  { type: 'user', id: userId, label: user.email },
+    details: { userName: `${user.firstName} ${user.lastName}` },
+  });
+
   return user;
 };
 
 
 // Admin — Unsuspend a user
-export const unsuspendUserService = async (userId) => {
+export const unsuspendUserService = async (userId, adminId, adminEmail) => {
   const user = await User.findById(userId);
   if (!user) throw new Error('User not found');
   if (user.accountStatus !== 'suspended') throw new Error('User is not suspended');
 
-  // restore to active (for USER role accountStatus was null, set to active)
   user.accountStatus = 'active';
   await user.save({ validateBeforeSave: false });
+
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'account_activated',
+    entity:  { type: 'user', id: userId, label: user.email },
+    details: { userName: `${user.firstName} ${user.lastName}` },
+  });
+
   return user;
 };
