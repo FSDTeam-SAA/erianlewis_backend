@@ -4,7 +4,14 @@ const DEFAULT_STEPS = [
   {
     stepNumber: 1, key: 'role_selection', name: 'Role Selection',
     description: 'Choose a User Role', enabled: true, required: true,
-    content: { title: 'What best describes you?', subtitle: 'Select your role to get started', body: '' },
+    content: {
+      title: 'Choose Your Plan', subtitle: 'How do you plan to use Alora?', body: '',
+      roles: [
+        { key: 'USER',     label: 'Tenant',           description: 'I am looking to rent or buy a property' },
+        { key: 'LANDLORD', label: 'Private Landlord',  description: 'I own properties and want to rent them out' },
+        { key: 'AGENT',    label: 'Real Estate Agent', description: 'I represent properties for sale or rent' },
+      ],
+    },
   },
   {
     stepNumber: 2, key: 'personal_information', name: 'Personal Information',
@@ -77,7 +84,7 @@ export const updateStepConfigService = async (adminId, stepKey, { enabled, requi
 
 // ─── UPDATE STEP CONTENT (title/subtitle/body) ──
 
-export const updateStepContentService = async (adminId, stepKey, { title, subtitle, body }) => {
+export const updateStepContentService = async (adminId, stepKey, { title, subtitle, body, roles }) => {
   const doc = await getOrCreate();
 
   const step = doc.steps.find(s => s.key === stepKey);
@@ -87,6 +94,11 @@ export const updateStepContentService = async (adminId, stepKey, { title, subtit
   if (title    !== undefined) step.content.title    = title;
   if (subtitle !== undefined) step.content.subtitle = subtitle;
   if (body     !== undefined) step.content.body     = body;
+
+  // only role_selection step has roles
+  if (roles !== undefined && stepKey === 'role_selection') {
+    step.content.roles = roles;
+  }
 
   doc.updatedBy = adminId;
   doc.markModified('steps');
