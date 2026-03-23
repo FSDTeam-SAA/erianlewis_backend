@@ -10,11 +10,13 @@ import {
 
 const router = express.Router();
 
+// Public — frontend reads this during registration
 router.get('/', getOnboarding);
 
+// Admin only
 router.put('/steps/:stepKey/config',   verifyToken, adminMiddleware, updateStepConfig);
+router.put('/preview-role', verifyToken, adminMiddleware, updatePreviewRole);
 router.put('/steps/:stepKey/content',  verifyToken, adminMiddleware, updateStepContent);
-router.put('/preview-role',            verifyToken, adminMiddleware, updatePreviewRole);
 router.post('/reset',                  verifyToken, adminMiddleware, resetOnboarding);
 
 export default router;

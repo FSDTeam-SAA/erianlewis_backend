@@ -36,8 +36,8 @@ export const updateStepConfig = async (req, res, next) => {
 export const updateStepContent = async (req, res, next) => {
   try {
     const { stepKey } = req.params;
-    const { title, subtitle, body } = req.body;
-    const data = await updateStepContentService(req.user._id, stepKey, { title, subtitle, body });
+    const { title, subtitle, body, roles } = req.body;
+    const data = await updateStepContentService(req.user._id, stepKey, { title, subtitle, body, roles });
     return generateResponse(res, 200, true, 'Step content updated', data);
   } catch (error) {
     if (error.message === 'Step not found') return generateResponse(res, 404, false, error.message, null);

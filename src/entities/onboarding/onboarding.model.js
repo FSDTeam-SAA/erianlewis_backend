@@ -8,11 +8,20 @@ const StepSchema = new mongoose.Schema({
   enabled:     { type: Boolean, default: true },
   required:    { type: Boolean, default: true },
 
-
+  // editable content admin can change
   content: {
     title:    { type: String, default: '' },
     subtitle: { type: String, default: '' },
-    body:     { type: String, default: '' }, 
+    body:     { type: String, default: '' },
+    // for role_selection step — editable role cards
+    roles: {
+      type: [{
+        key:         { type: String },  // USER, LANDLORD, AGENT
+        label:       { type: String },  // display name e.g. "Private Landlord"
+        description: { type: String },  // e.g. "I own properties and want to rent them out"
+      }],
+      default: [],
+    },
   },
 }, { _id: false });
 
