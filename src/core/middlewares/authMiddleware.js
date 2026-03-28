@@ -35,6 +35,19 @@ export const verifyToken = async (req, res, next) => {
   }
 };
 
+export const optionalAuth = async (req, res, next) => {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return next();
+
+  try {
+    const decoded = jwt.verify(token, accessTokenSecrete);
+    const user = await User.findById(decoded._id).select('-password -createdAt -updatedAt -__v');
+    if (user) req.user = user;
+  } catch (_) {
+    // invalid/expired token — ignore and continue as guest
+  }
+  next();
+};
 
 const userMiddleware = (req, res, next) => {
   if (!req.user) {
@@ -89,13 +102,11 @@ export const landlordOrAgentMiddleware = (req, res, next) => {
 const userAdminMiddleware = (req, res, next) => {
   const { role } = req.user || {};
 
-  if (![RoleType.USER, RoleType.ADMIN].includes(role))
- {
+  if (![RoleType.USER, RoleType.ADMIN].includes(role)) {
     return generateResponse(res, 403, false, 'User, Admin or Seller access only', null);
   }
   next();
 };
 
 
-export{ userMiddleware, adminMiddleware,  userAdminMiddleware };
-
+export { userMiddleware, adminMiddleware, userAdminMiddleware };
