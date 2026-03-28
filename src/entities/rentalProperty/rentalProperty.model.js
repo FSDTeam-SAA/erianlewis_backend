@@ -156,6 +156,11 @@ const RentalPropertySchema = new Schema(
 
     // owner — LANDLORD or AGENT who created this property
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    createdByRole: {
+      type: String,
+      enum: ["USER", "LANDLORD", "AGENT", "ADMIN"],
+      default: null,
+    },
 
     // rent or buy
     listingType: {
