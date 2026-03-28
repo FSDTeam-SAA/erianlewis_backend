@@ -1,4 +1,5 @@
 import { generateResponse } from "../../lib/responseFormate.js";
+import RoleType from "../../lib/types.js";
 import {
   createRentalProperty,
   deleteRentalProperty,
@@ -15,7 +16,7 @@ const parseBodyIfNeeded = (body) => {
   const parsed = { ...body };
 
   const maybeJsonFields = [
-    "basicInformation", "location", "propertyDetails",
+    "basicInformation", "address", "location", "propertyDetails",
     "rentalTerms", "amenities", "propertyFeatures",
     "utilitiesInfrastructure", "unitDetails",
   ];
@@ -50,9 +51,26 @@ export const createRentalPropertyController = async (req, res) => {
 
 export const getAllRentalPropertiesController = async (req, res) => {
   try {
-    const { page, limit, search, date, mine, island, status, type, listingType } = req.query;
-    const userId = mine === "true" ? req.user?._id : undefined;
-    const data = await getAllRentalProperties({ page, limit, search, date, userId, island, status, type, listingType });
+    const {
+      page, limit, search, date, island, status,
+      type, listingType, minPrice, maxPrice, bedrooms,
+      bathrooms, petFriendly, amenities,
+    } = req.query;
+
+    const user = req.user; // set by optionalAuth — undefined if guest
+
+    // LANDLORD / AGENT -> only their own listings
+    // ADMIN / USER / guest -> all listings
+    const userId =
+      user && [RoleType.LANDLORD, RoleType.AGENT].includes(user.role)
+        ? user._id
+        : undefined;
+
+    const data = await getAllRentalProperties({
+      page, limit, search, date, userId, island, status,
+      type, listingType, minPrice, maxPrice, bedrooms,
+      bathrooms, petFriendly, amenities,
+    });
     generateResponse(res, 200, true, "Rental properties fetched successfully", data);
   } catch (error) {
     generateResponse(res, 500, false, "Failed to fetch rental properties", null);
@@ -103,7 +121,7 @@ export const deleteRentalPropertyController = async (req, res) => {
 };
 
 
-// ─── ADMIN ───────────────────────────────────
+// ADMIN
 
 export const adminGetAllListingsController = async (req, res, next) => {
   try {

@@ -1,5 +1,7 @@
+import mongoose from "mongoose";
 import RentalProperty from "./rentalProperty.model.js";
 import User from "../auth/auth.model.js";
+import Category from "../category/category.model.js";
 import { createPaginationInfo } from "../../lib/pagination.js";
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
 import RoleType from "../../lib/types.js";
@@ -14,8 +16,7 @@ const buildSearchFilter = (search, date) => {
   if (search) {
     filter.$or = [
       { "basicInformation.propertyTitle": { $regex: search, $options: "i" } },
-      { "basicInformation.propertyType":  { $regex: search, $options: "i" } },
-      { "location.cityTown":              { $regex: search, $options: "i" } },
+      { "address.cityTown":               { $regex: search, $options: "i" } },
     ];
   }
 
@@ -27,6 +28,33 @@ const buildSearchFilter = (search, date) => {
   }
 
   return filter;
+};
+
+const resolveCategory = async (value) => {
+  if (!value) throw new Error("Property type (category) is required");
+
+  if (mongoose.Types.ObjectId.isValid(value)) {
+    const byId = await Category.findById(value);
+    if (byId) return byId;
+  }
+
+  const byName = await Category.findOne({
+    name: { $regex: `^${value}$`, $options: "i" },
+    status: "active",
+  });
+  if (byName) return byName;
+
+  throw new Error("Category not found");
+};
+
+const tryResolveCategoryId = async (value) => {
+  if (!value) return null;
+  if (mongoose.Types.ObjectId.isValid(value)) return value;
+  const byName = await Category.findOne({
+    name: { $regex: `^${value}$`, $options: "i" },
+    status: "active",
+  }).select("_id");
+  return byName?._id || null;
 };
 
 const uploadPhotos = async (files = []) => {
@@ -52,15 +80,29 @@ const deletePhotosByPublicIds = async (publicIds = []) => {
   }
 };
 
+const buildGeoFromLatLng = (payload) => {
+  if (payload?.location?.lat && payload?.location?.lng) {
+    payload.location.geo = {
+      type: "Point",
+      coordinates: [payload.location.lng, payload.location.lat], // [lng, lat] — GeoJSON order
+    };
+  }
+};
+
 
 export const createRentalProperty = async (payload, files, userId) => {
   if (!payload?.basicInformation?.propertyTitle)            throw new Error("Property title is required");
   if (!payload?.basicInformation?.propertyType)             throw new Error("Property type is required");
   if (payload?.basicInformation?.monthlyRent === undefined) throw new Error("Monthly rent is required");
   if (!payload?.basicInformation?.preferredCurrency)        throw new Error("Preferred currency is required");
-  if (!payload?.location?.island)                           throw new Error("Island is required");
+  if (!payload?.address?.island)                            throw new Error("Island is required");
 
-  // Plan limit check for LANDLORD / AGENT
+  const category = await resolveCategory(payload.basicInformation.propertyType);
+  payload.basicInformation.propertyType = category._id;
+
+  // Auto-build geo from lat/lng
+  buildGeoFromLatLng(payload);
+
   const user = await User.findById(userId).populate("subscription.planId");
   if (!user) throw new Error("User not found");
 
@@ -88,22 +130,56 @@ export const createRentalProperty = async (payload, files, userId) => {
  * Get all rental properties
  * Filters: search, island, status, type, date, userId (for ?mine=true)
  */
-export const getAllRentalProperties = async ({ page = 1, limit = 10, search, date, userId, island, status, type, listingType }) => {
+export const getAllRentalProperties = async ({
+  page = 1, limit = 10, search, date, userId,
+  island, status, type, listingType,
+  minPrice, maxPrice, bedrooms, bathrooms, petFriendly, amenities,
+}) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = buildSearchFilter(search, date);
 
-  if (userId)      filter.createdBy          = userId;
-  if (island)      filter["location.island"] = island;
-  if (status)      filter.status             = status;
-  if (type)        filter["basicInformation.propertyType"] = { $regex: type, $options: "i" };
-  if (listingType) filter.listingType        = listingType;
+  if (userId)      filter.createdBy         = userId;
+  if (island)      filter["address.island"] = island;
+  if (status)      filter.status            = status;
+  if (type) {
+    const categoryId = await tryResolveCategoryId(type);
+    if (!categoryId) return { properties: [], paginationInfo: createPaginationInfo(numericPage, numericLimit, 0) };
+    filter["basicInformation.propertyType"] = categoryId;
+  }
+  if (listingType) filter.listingType       = listingType;
+
+  if (minPrice || maxPrice) {
+    filter["basicInformation.monthlyRent"] = {};
+    if (minPrice) filter["basicInformation.monthlyRent"].$gte = Number(minPrice);
+    if (maxPrice) filter["basicInformation.monthlyRent"].$lte = Number(maxPrice);
+  }
+
+  if (bedrooms) {
+    const n = Number(bedrooms);
+    filter["propertyDetails.bedrooms"] = n >= 5 ? { $gte: 5 } : n;
+  }
+
+  if (bathrooms) {
+    const n = Number(bathrooms);
+    filter["propertyDetails.bathrooms"] = n >= 5 ? { $gte: 5 } : n;
+  }
+
+  if (petFriendly === "true") {
+    filter["rentalTerms.additional.petFriendly"] = true;
+  }
+
+  if (amenities) {
+    const list = Array.isArray(amenities) ? amenities : amenities.split(",").map((a) => a.trim());
+    filter["amenities.amenities"] = { $all: list };
+  }
 
   const total = await RentalProperty.countDocuments(filter);
 
   const properties = await RentalProperty.find(filter)
-    .populate("location.island", "name")
+    .populate("address.island", "name")
+    .populate("basicInformation.propertyType", "name status")
     .populate("createdBy", "firstName lastName email role")
     .sort({ createdAt: -1 })
     .skip((numericPage - 1) * numericLimit)
@@ -122,7 +198,8 @@ export const getRentalPropertyById = async (id) => {
     { $inc: { views: 1 } },
     { new: true }
   )
-    .populate("location.island", "name")
+    .populate("address.island", "name")
+    .populate("basicInformation.propertyType", "name status")
     .populate("createdBy", "firstName lastName email role");
 
   if (!property) throw new Error("Rental property not found");
@@ -148,6 +225,14 @@ export const updateRentalProperty = async ({ id, payload, files, replacePhotos =
     property.photos = [...(property.photos || []), ...newPhotos];
   }
 
+  if (payload?.basicInformation?.propertyType) {
+    const category = await resolveCategory(payload.basicInformation.propertyType);
+    payload.basicInformation.propertyType = category._id;
+  }
+
+  // Auto-build geo from lat/lng
+  buildGeoFromLatLng(payload);
+
   const deepMerge = (target, source) => {
     for (const key of Object.keys(source || {})) {
       const val = source[key];
@@ -164,7 +249,8 @@ export const updateRentalProperty = async ({ id, payload, files, replacePhotos =
   await property.save();
 
   return RentalProperty.findById(id)
-    .populate("location.island", "name")
+    .populate("address.island", "name")
+    .populate("basicInformation.propertyType", "name status")
     .populate("createdBy", "firstName lastName email role");
 };
 
@@ -191,21 +277,28 @@ export const deleteRentalProperty = async (id, userId) => {
 /**
  * Admin — get all listings with filters: search, island, status, type
  */
-export const adminGetAllListingsService = async ({ page = 1, limit = 10, search, island, status, type, date, listingType }) => {
+export const adminGetAllListingsService = async ({
+  page = 1, limit = 10, search, island, status, type, date, listingType,
+}) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = buildSearchFilter(search, date);
 
-  if (island)      filter["location.island"] = island;
-  if (status)      filter.status             = status;
-  if (type)        filter["basicInformation.propertyType"] = { $regex: type, $options: "i" };
-  if (listingType) filter.listingType        = listingType;
+  if (island)      filter["address.island"] = island;
+  if (status)      filter.status            = status;
+  if (type) {
+    const categoryId = await tryResolveCategoryId(type);
+    if (!categoryId) return { properties: [], paginationInfo: createPaginationInfo(numericPage, numericLimit, 0) };
+    filter["basicInformation.propertyType"] = categoryId;
+  }
+  if (listingType) filter.listingType       = listingType;
 
   const total = await RentalProperty.countDocuments(filter);
 
   const properties = await RentalProperty.find(filter)
-    .populate("location.island", "name")
+    .populate("address.island", "name")
+    .populate("basicInformation.propertyType", "name status")
     .populate("createdBy", "firstName lastName email role profileImage")
     .sort({ createdAt: -1 })
     .skip((numericPage - 1) * numericLimit)
@@ -227,9 +320,9 @@ export const disableListingService = async (id, adminId, adminEmail) => {
   await property.save();
 
   await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'listing_disabled',
-    entity:  { type: 'property', id: id, label: property.basicInformation?.propertyTitle || '' },
+    actor:   { userId: adminId, email: adminEmail, role: "ADMIN" },
+    action:  "listing_disabled",
+    entity:  { type: "property", id, label: property.basicInformation?.propertyTitle || "" },
     details: {},
   });
 
@@ -249,9 +342,9 @@ export const enableListingService = async (id, adminId, adminEmail) => {
   await property.save();
 
   await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'listing_enabled',
-    entity:  { type: 'property', id: id, label: property.basicInformation?.propertyTitle || '' },
+    actor:   { userId: adminId, email: adminEmail, role: "ADMIN" },
+    action:  "listing_enabled",
+    entity:  { type: "property", id, label: property.basicInformation?.propertyTitle || "" },
     details: {},
   });
 
@@ -271,9 +364,9 @@ export const adminDeleteListingService = async (id, adminId, adminEmail) => {
   await RentalProperty.findByIdAndDelete(id);
 
   await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'listing_deleted',
-    entity:  { type: 'property', id: id, label: property.basicInformation?.propertyTitle || '' },
+    actor:   { userId: adminId, email: adminEmail, role: "ADMIN" },
+    action:  "listing_deleted",
+    entity:  { type: "property", id, label: property.basicInformation?.propertyTitle || "" },
     details: {},
   });
 

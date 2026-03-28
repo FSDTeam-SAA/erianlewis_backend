@@ -9,7 +9,7 @@ const BasicInformationSchema = new Schema(
   {
     propertyTitle: { type: String, required: true, trim: true },
     details: { type: String, trim: true },
-    propertyType: { type: String, required: true, trim: true },
+    propertyType: { type: Schema.Types.ObjectId, ref: "Category", required: true },
     monthlyRent: { type: Number, required: true, min: 0 },
     preferredCurrency: {
       type: String,
@@ -22,12 +22,25 @@ const BasicInformationSchema = new Schema(
   { _id: false }
 );
 
-/** 2) Location */
-const LocationSchema = new Schema(
+/** 2) Address — street, city, island */
+const AddressSchema = new Schema(
   {
     streetNumber: { type: String, trim: true },
-    cityTown: { type: String, trim: true },
-    island: { type: Schema.Types.ObjectId, ref: "Island", required: true },
+    cityTown:     { type: String, trim: true },
+    island:       { type: Schema.Types.ObjectId, ref: "Island", required: true },
+  },
+  { _id: false }
+);
+
+/** 2b) Location — coordinates for geo queries */
+const LocationSchema = new Schema(
+  {
+    lat: { type: Number, default: null },
+    lng: { type: Number, default: null },
+    geo: {
+      type:        { type: String, enum: ["Point"], default: "Point" },
+      coordinates: { type: [Number], default: undefined }, // [lng, lat]
+    },
   },
   { _id: false }
 );
@@ -36,20 +49,18 @@ const LocationSchema = new Schema(
 const PropertyDetailsSchema = new Schema(
   {
     // Residential
-    bedrooms: { type: Number, min: 0, default: 0 },
-    bathrooms: { type: Number, min: 0, default: 0 },
-    squareFeet: { type: Number, min: 0, default: 0 },
-    lotSizeSqFt: { type: Number, min: 0, default: 0 },
-    yearBuilt: { type: Number, min: 0 },
-
-    // IMPORTANT: keep parkingSpaces here (you want both)
-    parkingSpaces: { type: Number, min: 0, default: 0 },
+    bedrooms:     { type: Number, min: 0, default: 0 },
+    bathrooms:    { type: Number, min: 0, default: 0 },
+    squareFeet:   { type: Number, min: 0, default: 0 },
+    lotSizeSqFt:  { type: Number, min: 0, default: 0 },
+    yearBuilt:    { type: Number, min: 0 },
+    parkingSpaces:{ type: Number, min: 0, default: 0 },
 
     // Commercial
-    commercialPropertyType: { type: String, trim: true }, // dropdown
-    totalBuildingSizeSqFt: { type: Number, min: 0, default: 0 },
-    numberOfFloors: { type: Number, min: 0, default: 0 },
-    numberOfUnitsSuites: { type: Number, min: 0, default: 0 },
+    commercialPropertyType: { type: String, trim: true },
+    totalBuildingSizeSqFt:  { type: Number, min: 0, default: 0 },
+    numberOfFloors:         { type: Number, min: 0, default: 0 },
+    numberOfUnitsSuites:    { type: Number, min: 0, default: 0 },
   },
   { _id: false }
 );
@@ -59,15 +70,15 @@ const RentalTermsSchema = new Schema(
   {
     leaseTerm: {
       monthToMonth: { type: Boolean, default: false },
-      sixMonths: { type: Boolean, default: false },
+      sixMonths:    { type: Boolean, default: false },
       twelveMonths: { type: Boolean, default: false },
-      other: { type: Boolean, default: false },
-      otherText: { type: String, trim: true },
+      other:        { type: Boolean, default: false },
+      otherText:    { type: String, trim: true },
     },
     additional: {
       utilitiesIncluded: { type: Boolean, default: false },
-      furnished: { type: Boolean, default: false },
-      petFriendly: { type: Boolean, default: false },
+      furnished:         { type: Boolean, default: false },
+      petFriendly:       { type: Boolean, default: false },
     },
   },
   { _id: false }
@@ -76,11 +87,9 @@ const RentalTermsSchema = new Schema(
 /** 5) Amenities */
 const AmenitiesSchema = new Schema(
   {
-    amenities: { type: [String], default: [] },
-    parkingType: { type: String, trim: true },
-    hoaFeesMonthly: { type: Number, min: 0, default: 0 },
-
-    // IMPORTANT: keep propertyTaxAmount here too
+    amenities:         { type: [String], default: [] },
+    parkingType:       { type: String, trim: true },
+    hoaFeesMonthly:    { type: Number, min: 0, default: 0 },
     propertyTaxAmount: { type: Number, min: 0, default: 0 },
   },
   { _id: false }
@@ -89,13 +98,12 @@ const AmenitiesSchema = new Schema(
 /** 5.1) Property Features */
 const PropertyFeaturesSchema = new Schema(
   {
-    parkingAvailability: { type: String, trim: true }, // dropdown
-    numberOfParkingSpaces: { type: Number, min: 0, default: 0 }, // keep this also
-    elevator: { type: Boolean, default: false },
-    loadingDock: { type: Boolean, default: false },
-
+    parkingAvailability:   { type: String, trim: true },
+    numberOfParkingSpaces: { type: Number, min: 0, default: 0 },
+    elevator:              { type: Boolean, default: false },
+    loadingDock:           { type: Boolean, default: false },
     accessibilityFeatures: { type: [String], default: [] },
-    securityFeatures: { type: [String], default: [] },
+    securityFeatures:      { type: [String], default: [] },
   },
   { _id: false }
 );
@@ -104,19 +112,19 @@ const PropertyFeaturesSchema = new Schema(
 const UtilitiesInfrastructureSchema = new Schema(
   {
     electricityAvailability: { type: Boolean, default: false },
-    waterAvailability: { type: Boolean, default: false },
-    sewerOrSeptic: { type: Boolean, default: false },
-    internetAvailability: { type: Boolean, default: false },
-    backupPower: { type: Boolean, default: false },
+    waterAvailability:       { type: Boolean, default: false },
+    sewerOrSeptic:           { type: Boolean, default: false },
+    internetAvailability:    { type: Boolean, default: false },
+    backupPower:             { type: Boolean, default: false },
   },
   { _id: false }
 );
 
-/** 6) Unit details */
+/** 6) Unit Details */
 const UnitDetailSchema = new Schema(
   {
     unitType: { type: String, required: true, trim: true },
-    sqFt: { type: Number, min: 0, default: 0 },
+    sqFt:     { type: Number, min: 0, default: 0 },
     baseRent: { type: Number, min: 0, default: 0 },
   },
   { _id: false }
@@ -125,8 +133,8 @@ const UnitDetailSchema = new Schema(
 /** 7) Photos */
 const PhotoSchema = new Schema(
   {
-    url: { type: String, required: true },
-    publicId: { type: String, required: true },
+    url:          { type: String, required: true },
+    publicId:     { type: String, required: true },
     originalName: { type: String },
   },
   { _id: false }
@@ -134,37 +142,34 @@ const PhotoSchema = new Schema(
 
 const RentalPropertySchema = new Schema(
   {
-    basicInformation: { type: BasicInformationSchema, required: true },
-    location: { type: LocationSchema, required: true },
-    propertyDetails: { type: PropertyDetailsSchema, default: {} },
-    rentalTerms: { type: RentalTermsSchema, default: {} },
-    amenities: { type: AmenitiesSchema, default: {} },
-
-    propertyFeatures: { type: PropertyFeaturesSchema, default: {} },
-    utilitiesInfrastructure: { type: UtilitiesInfrastructureSchema, default: {} },
-
-    // IMPORTANT: keep annual too
-    propertyTaxAnnual: { type: Number, min: 0, default: 0 },
-
-    unitDetails: { type: [UnitDetailSchema], default: [] },
-    photos: { type: [PhotoSchema], default: [] },
+    basicInformation:        { type: BasicInformationSchema,        required: true },
+    address:                 { type: AddressSchema,                 required: true },
+    location:                { type: LocationSchema,                default: {}   },
+    propertyDetails:         { type: PropertyDetailsSchema,         default: {}   },
+    rentalTerms:             { type: RentalTermsSchema,             default: {}   },
+    amenities:               { type: AmenitiesSchema,               default: {}   },
+    propertyFeatures:        { type: PropertyFeaturesSchema,        default: {}   },
+    utilitiesInfrastructure: { type: UtilitiesInfrastructureSchema, default: {}   },
+    propertyTaxAnnual:       { type: Number, min: 0, default: 0 },
+    unitDetails:             { type: [UnitDetailSchema],            default: []   },
+    photos:                  { type: [PhotoSchema],                 default: []   },
 
     // owner — LANDLORD or AGENT who created this property
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
 
     // rent or buy
     listingType: {
       type: String,
-      enum: ['rent', 'buy'],
-      default: 'rent',
+      enum: ["rent", "buy"],
+      default: "rent",
       required: true,
     },
 
     // listing status
     status: {
       type: String,
-      enum: ['active', 'disabled'],
-      default: 'active',
+      enum: ["active", "disabled"],
+      default: "active",
     },
 
     // view count — incremented each time someone views the property
@@ -172,6 +177,9 @@ const RentalPropertySchema = new Schema(
   },
   { timestamps: true }
 );
+
+// 2dsphere index for geo queries on location.geo
+RentalPropertySchema.index({ "location.geo": "2dsphere" });
 
 const RentalProperty =
   mongoose.models.RentalProperty ||
