@@ -121,7 +121,12 @@ export const createRentalProperty = async (payload, files, userId) => {
   }
 
   const photos = await uploadPhotos(files);
-  const doc = await RentalProperty.create({ ...payload, photos, createdBy: userId });
+  const doc = await RentalProperty.create({
+    ...payload,
+    photos,
+    createdBy:     userId,
+    createdByRole: user.role || null,
+  });
   return doc;
 };
 
