@@ -11,13 +11,15 @@ export const getPlansService = async ({
   page = 1,
   limit = 10,
   search,
-  status
+  status,
+  role
 }) => {
   const p = Math.max(parseInt(page), 1);
   const l = Math.max(parseInt(limit), 1);
 
   const filter = {};
   if (status) filter.status = status;
+  if (role)   filter.targetRoles = role.toUpperCase();
   if (search) {
     filter.$or = [
       { name: new RegExp(search, 'i') },
