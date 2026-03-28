@@ -11,69 +11,46 @@ const stripe = new Stripe(stripeSecretKey);
 const PAID_ROLES = [RoleType.LANDLORD, RoleType.AGENT];
 
 
-/**
- * REGISTER
- * USER          → saved as active, can login immediately
- * LANDLORD/AGENT → saved as pending_payment, returns stripeUrl
- */
 export const registerUserService = async (payload) => {
   const {
-    firstName, lastName, phone, email,
-    password, confirmPassword,
+    // Step 1 — personal info
+    firstName, lastName, phone, email, password, confirmPassword,
+
+    // Step 2 — role
     role = RoleType.USER,
-    planId, entityType, individual, business,
+
+    // Step 3 — entity type (LANDLORD: individual|business, AGENT: business only)
+    entityType,
+    individual, // { operatingLocations: [...ids], numberOfProperties: N }
+    business,   // { businessName, aboutBusiness, operatingLocations: [...ids], numberOfProperties: N }
+
+    // Step 5 — plan
+    planId,
   } = payload;
 
-  if (!firstName || !lastName)      throw new Error('First name and last name are required');
-  if (!email || !password)          throw new Error('Email and password are required');
+  // ── Validate personal info ─────────────────────────────────────────────────
+  if (!firstName || !lastName) throw new Error('First name and last name are required');
+  if (!email || !password)     throw new Error('Email and password are required');
   if (password !== confirmPassword) throw new Error('Passwords do not match');
 
+  // ── Validate role ──────────────────────────────────────────────────────────
   const allowedRoles = [RoleType.USER, RoleType.LANDLORD, RoleType.AGENT];
   if (!allowedRoles.includes(role)) throw new Error('Invalid role');
 
+  // ── Check duplicate ────────────────────────────────────────────────────────
   const existingUser = await User.findOne({ email });
-  if (existingUser)                 throw new Error('User already registered');
+  if (existingUser) throw new Error('User already registered');
 
   const isPaidRole = PAID_ROLES.includes(role);
-  let plan = null;
 
-  if (isPaidRole) {
-    if (!planId)     throw new Error('Plan is required for Landlord or Agent');
-    if (!entityType) throw new Error('Entity type is required for Landlord or Agent');
-    if (!['individual', 'business'].includes(entityType)) {
-      throw new Error('Entity type must be individual or business');
-    }
-
-    plan = await Plan.findById(planId);
-    if (!plan)                    throw new Error('Plan not found');
-    if (plan.status !== 'active') throw new Error('Selected plan is not active');
-
-    if (entityType === 'individual') {
-      if (!individual?.operatingLocations?.length) throw new Error('Operating location is required');
-      if (individual?.numberOfProperties == null)  throw new Error('Number of properties is required');
-    }
-
-    if (entityType === 'business') {
-      if (!business?.businessName)               throw new Error('Business name is required');
-      if (!business?.operatingLocations?.length) throw new Error('Operating location is required');
-      if (business?.numberOfProperties == null)  throw new Error('Number of properties is required');
-    }
-  }
-
-  // Save user to DB
-  const newUser = new User({
-    firstName, lastName, phone, email, password, role,
-    accountStatus: isPaidRole ? 'pending_payment' : 'active',
-    entityType:    isPaidRole ? entityType : null,
-    individual:    isPaidRole && entityType === 'individual' ? individual : null,
-    business:      isPaidRole && entityType === 'business'   ? business   : null,
-    subscription:  isPaidRole ? { planId } : {},
-  });
-
-  const user = await newUser.save();
-
-  // USER — done, no payment needed
+  // ── USER — simple registration, no payment ─────────────────────────────────
   if (!isPaidRole) {
+    const newUser = new User({
+      firstName, lastName, phone, email, password,
+      role,
+      accountStatus: 'active',
+    });
+    const user = await newUser.save();
     return {
       _id: user._id, firstName, lastName, phone, email,
       role: user.role,
@@ -82,7 +59,57 @@ export const registerUserService = async (payload) => {
     };
   }
 
-  // LANDLORD / AGENT — create Stripe checkout session
+  // ── LANDLORD / AGENT — validate entity + plan ──────────────────────────────
+  if (!entityType) throw new Error('Entity type is required for Landlord or Agent');
+  if (!['individual', 'business'].includes(entityType))
+    throw new Error('Entity type must be individual or business');
+
+  // AGENT can ONLY be business
+  if (role === RoleType.AGENT && entityType !== 'business')
+    throw new Error('Agents must register as a business entity');
+
+  // Validate individual fields
+  if (entityType === 'individual') {
+    if (!individual?.operatingLocations?.length)
+      throw new Error('Operating location is required');
+    if (individual?.numberOfProperties == null)
+      throw new Error('Number of properties is required');
+  }
+
+  // Validate business fields
+  if (entityType === 'business') {
+    if (!business?.businessName)
+      throw new Error('Business name is required');
+    if (!business?.operatingLocations?.length)
+      throw new Error('Operating location is required');
+    if (business?.numberOfProperties == null)
+      throw new Error('Number of properties is required');
+  }
+
+  // Validate plan
+  if (!planId) throw new Error('Plan is required for Landlord or Agent');
+  const plan = await Plan.findById(planId);
+  if (!plan)                    throw new Error('Plan not found');
+  if (plan.status !== 'active') throw new Error('Selected plan is not active');
+
+  // Optionally enforce plan is meant for the correct role
+  // if (plan.role && plan.role !== role) throw new Error('Selected plan is not valid for your role');
+
+  // ── Save user ──────────────────────────────────────────────────────────────
+  const newUser = new User({
+    firstName, lastName, phone, email, password,
+    role,
+    accountStatus: 'pending_payment',
+    entityType,
+    individual: entityType === 'individual' ? individual : null,
+    business:   entityType === 'business'   ? business   : null,
+    subscription: { planId },
+    stripeSessionId: null,
+  });
+
+  const user = await newUser.save();
+
+  // ── Create Stripe checkout session ─────────────────────────────────────────
   const session = await stripe.checkout.sessions.create({
     payment_method_types: ['card'],
     mode: 'payment',
@@ -94,7 +121,7 @@ export const registerUserService = async (payload) => {
           unit_amount: Math.round(plan.price * 100),
           product_data: {
             name: plan.title || plan.name,
-            description: `${plan.billingCycle} subscription — up to ${plan.maxProperties ?? 'unlimited'} properties`,
+            description: `${plan.billingCycle} plan — up to ${plan.maxProperties ?? 'unlimited'} properties`,
           },
         },
         quantity: 1,
@@ -108,6 +135,10 @@ export const registerUserService = async (payload) => {
     cancel_url:  `${clientUrl}/register/cancelled`,
   });
 
+  // Save stripe session ID
+  user.stripeSessionId = session.id;
+  await user.save();
+
   return {
     _id: user._id, firstName, lastName, phone, email,
     role:            user.role,
@@ -116,6 +147,129 @@ export const registerUserService = async (payload) => {
     stripeUrl:       session.url,
   };
 };
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// old
+
+
+/**
+ * REGISTER
+ * USER          → saved as active, can login immediately
+ * LANDLORD/AGENT → saved as pending_payment, returns stripeUrl
+ */
+// export const registerUserService = async (payload) => {
+//   const {
+//     firstName, lastName, phone, email,
+//     password, confirmPassword,
+//     role = RoleType.USER,
+//     planId, entityType, individual, business,
+//   } = payload;
+
+//   if (!firstName || !lastName)      throw new Error('First name and last name are required');
+//   if (!email || !password)          throw new Error('Email and password are required');
+//   if (password !== confirmPassword) throw new Error('Passwords do not match');
+
+//   const allowedRoles = [RoleType.USER, RoleType.LANDLORD, RoleType.AGENT];
+//   if (!allowedRoles.includes(role)) throw new Error('Invalid role');
+
+//   const existingUser = await User.findOne({ email });
+//   if (existingUser)                 throw new Error('User already registered');
+
+//   const isPaidRole = PAID_ROLES.includes(role);
+//   let plan = null;
+
+//   if (isPaidRole) {
+//     if (!planId)     throw new Error('Plan is required for Landlord or Agent');
+//     if (!entityType) throw new Error('Entity type is required for Landlord or Agent');
+//     if (!['individual', 'business'].includes(entityType)) {
+//       throw new Error('Entity type must be individual or business');
+//     }
+
+//     plan = await Plan.findById(planId);
+//     if (!plan)                    throw new Error('Plan not found');
+//     if (plan.status !== 'active') throw new Error('Selected plan is not active');
+
+//     if (entityType === 'individual') {
+//       if (!individual?.operatingLocations?.length) throw new Error('Operating location is required');
+//       if (individual?.numberOfProperties == null)  throw new Error('Number of properties is required');
+//     }
+
+//     if (entityType === 'business') {
+//       if (!business?.businessName)               throw new Error('Business name is required');
+//       if (!business?.operatingLocations?.length) throw new Error('Operating location is required');
+//       if (business?.numberOfProperties == null)  throw new Error('Number of properties is required');
+//     }
+//   }
+
+//   // Save user to DB
+//   const newUser = new User({
+//     firstName, lastName, phone, email, password, role,
+//     accountStatus: isPaidRole ? 'pending_payment' : 'active',
+//     entityType:    isPaidRole ? entityType : null,
+//     individual:    isPaidRole && entityType === 'individual' ? individual : null,
+//     business:      isPaidRole && entityType === 'business'   ? business   : null,
+//     subscription:  isPaidRole ? { planId } : {},
+//   });
+
+//   const user = await newUser.save();
+
+//   // USER — done, no payment needed
+//   if (!isPaidRole) {
+//     return {
+//       _id: user._id, firstName, lastName, phone, email,
+//       role: user.role,
+//       accountStatus: user.accountStatus,
+//       requiresPayment: false,
+//     };
+//   }
+
+//   // LANDLORD / AGENT — create Stripe checkout session
+//   const session = await stripe.checkout.sessions.create({
+//     payment_method_types: ['card'],
+//     mode: 'payment',
+//     customer_email: email,
+//     line_items: [
+//       {
+//         price_data: {
+//           currency: 'usd',
+//           unit_amount: Math.round(plan.price * 100),
+//           product_data: {
+//             name: plan.title || plan.name,
+//             description: `${plan.billingCycle} subscription — up to ${plan.maxProperties ?? 'unlimited'} properties`,
+//           },
+//         },
+//         quantity: 1,
+//       },
+//     ],
+//     metadata: {
+//       userId: user._id.toString(),
+//       planId: plan._id.toString(),
+//     },
+//     success_url: `${clientUrl}/register/success?session_id={CHECKOUT_SESSION_ID}`,
+//     cancel_url:  `${clientUrl}/register/cancelled`,
+//   });
+
+//   return {
+//     _id: user._id, firstName, lastName, phone, email,
+//     role:            user.role,
+//     accountStatus:   user.accountStatus,
+//     requiresPayment: true,
+//     stripeUrl:       session.url,
+//   };
+// };
 
 
 /**

@@ -12,27 +12,31 @@ import {
 } from './auth.service.js';
 
 
+const CLIENT_ERRORS = [
+  'First name and last name are required',
+  'Email and password are required',
+  'Passwords do not match',
+  'User already registered',
+  'Invalid role',
+  'Entity type is required for Landlord or Agent',
+  'Entity type must be individual or business',
+  'Agents must register as a business entity',
+  'Operating location is required',
+  'Number of properties is required',
+  'Business name is required',
+  'Plan is required for Landlord or Agent',
+  'Plan not found',
+  'Selected plan is not active',
+  'Selected plan is not valid for your role',
+];
+
+
 export const registerUser = async (req, res, next) => {
   try {
     const data = await registerUserService(req.body);
     return generateResponse(res, 201, true, 'Registered successfully', data);
   } catch (error) {
-    const clientErrors = [
-      'First name and last name are required',
-      'Email and password are required',
-      'Passwords do not match',
-      'User already registered',
-      'Invalid role',
-      'Plan is required for Landlord or Agent',
-      'Entity type is required for Landlord or Agent',
-      'Entity type must be individual or business',
-      'Plan not found',
-      'Selected plan is not active',
-      'Operating location is required',
-      'Number of properties is required',
-      'Business name is required',
-    ];
-    if (clientErrors.includes(error.message)) {
+    if (CLIENT_ERRORS.includes(error.message)) {
       return generateResponse(res, 400, false, error.message, null);
     }
     next(error);
