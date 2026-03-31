@@ -72,6 +72,7 @@ export const loginUser = async (req, res, next) => {
     if (error.message === 'Invalid password')                return generateResponse(res, 400, false, error.message, null);
     if (error.message.includes('Payment pending'))           return generateResponse(res, 403, false, error.message, null);
     if (error.message.includes('suspended'))                 return generateResponse(res, 403, false, error.message, null);
+    if (error.message.includes('Email not verified'))        return generateResponse(res, 403, false, error.message, null);
     next(error);
   }
 };
