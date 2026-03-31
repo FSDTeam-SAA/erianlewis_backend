@@ -333,16 +333,58 @@ export const confirmPaymentService = async ({ userId, stripeSessionId }) => {
 /**
  * LOGIN — blocks pending_payment accounts
  */
+// export const loginUserService = async ({ email, password }) => {
+//   if (!email || !password) throw new Error('Email and password are required');
+
+//   const user = await User.findOne({ email })
+//     .select('_id firstName lastName email role profileImage accountStatus password');
+
+//   if (!user) throw new Error('User not found');
+
+//   const isMatch = await user.comparePassword(user._id, password);
+//   if (!isMatch) throw new Error('Invalid password');
+
+//   if (user.accountStatus === 'pending_payment') {
+//     throw new Error('Payment pending. Please complete your subscription to login');
+//   }
+
+//   if (user.accountStatus === 'suspended') {
+//     throw new Error('Your account has been suspended. Please contact support.');
+//   }
+
+//   const payload      = { _id: user._id, role: user.role };
+//   const accessToken  = user.generateAccessToken(payload);
+//   const refreshToken = user.generateRefreshToken(payload);
+
+//   user.refreshToken = refreshToken;
+//   await user.save({ validateBeforeSave: false });
+
+//   return {
+//     user: {
+//       _id: user._id, firstName: user.firstName, lastName: user.lastName,
+//       email: user.email, role: user.role, profileImage: user.profileImage,
+//     },
+//     accessToken,
+//     refreshToken,
+//   };
+// };
+
+
 export const loginUserService = async ({ email, password }) => {
   if (!email || !password) throw new Error('Email and password are required');
 
   const user = await User.findOne({ email })
-    .select('_id firstName lastName email role profileImage accountStatus password');
+    .select('_id firstName lastName email role profileImage accountStatus password isVerified'); // 👈 add isVerified
 
   if (!user) throw new Error('User not found');
 
   const isMatch = await user.comparePassword(user._id, password);
   if (!isMatch) throw new Error('Invalid password');
+
+  // 👇 Add this block
+  if (!user.isVerified) {
+    throw new Error('Email not verified. Please verify your email to login');
+  }
 
   if (user.accountStatus === 'pending_payment') {
     throw new Error('Payment pending. Please complete your subscription to login');
