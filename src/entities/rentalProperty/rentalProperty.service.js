@@ -205,7 +205,7 @@ export const getRentalPropertyById = async (id) => {
   )
     .populate("address.island", "name")
     .populate("basicInformation.propertyType", "name status")
-    .populate("createdBy", "firstName lastName email role");
+    .populate("createdBy", "firstName lastName email role phone");
 
   if (!property) throw new Error("Rental property not found");
   return property;
