@@ -18,6 +18,8 @@ import dashboardRoutes        from "../../entities/dashboard/dashboard.routes.js
 import commandCentreRoutes    from "../../entities/commandCentre/commandCentre.routes.js";
 import billingRoutes          from "../../entities/billing/billing.routes.js";
 import ownerDashboardRoutes   from "../../entities/ownerDashboard/ownerDashboard.routes.js";
+import savedSearchRoutes      from "../../entities/savedSearch/savedSearch.routes.js";
+import favoriteRoutes         from "../../entities/favorite/favorite.routes.js";
 const router = express.Router();
 
 router.use("/v1/auth",authRoutes);
@@ -33,10 +35,13 @@ router.use("/v1/security-flags", securityFlagRoutes);
 router.use("/v1/settings",settingsRoutes);
 router.use("/v1/onboarding", onboardingRoutes);
 router.use("/v1/communication-logs",  communicationLogRoutes);
-router.use("/v1/audit-logs",          auditLogRoutes);
-router.use("/v1/categories",        categoryRoutes);
-router.use("/v1/dashboard",           dashboardRoutes);
-router.use("/v1/command-centre",      commandCentreRoutes);
-router.use("/v1/billing",             billingRoutes);
-router.use("/v1/owner-dashboard",     ownerDashboardRoutes);
+router.use("/v1/audit-logs",  auditLogRoutes);
+router.use("/v1/categories", categoryRoutes);
+router.use("/v1/dashboard",  dashboardRoutes);
+router.use("/v1/command-centre", commandCentreRoutes);
+router.use("/v1/billing", billingRoutes);
+router.use("/v1/owner-dashboard",  ownerDashboardRoutes);
+router.use("/v1/saved-searches", savedSearchRoutes);
+router.use("/v1/favorites",  favoriteRoutes);
+ 
 export default router;
