@@ -10,8 +10,8 @@ import {
 
 const router = express.Router();
 
-router.get('/', verifyToken, getAllIslandsController);
-router.get('/:id', verifyToken, getIslandByIdController);
+router.get('/', getAllIslandsController);
+router.get('/:id', getIslandByIdController);
 
 router.post('/', verifyToken, adminMiddleware, createIslandController);
 router.put('/:id', verifyToken, adminMiddleware, updateIslandController);
