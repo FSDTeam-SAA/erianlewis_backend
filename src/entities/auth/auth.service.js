@@ -381,11 +381,6 @@ export const loginUserService = async ({ email, password }) => {
   const isMatch = await user.comparePassword(user._id, password);
   if (!isMatch) throw new Error('Invalid password');
 
-  // 👇 Add this block
-  if (!user.isVerified) {
-    throw new Error('Email not verified. Please verify your email to login');
-  }
-
   if (user.accountStatus === 'pending_payment') {
     throw new Error('Payment pending. Please complete your subscription to login');
   }
