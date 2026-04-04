@@ -18,7 +18,7 @@ export const createInquiryService = async (payload, sentBy = null) => {
   if (!email)      throw new Error('Email is required');
   if (!message)    throw new Error('Message is required');
 
-  const property = await RentalProperty.findById(propertyId).populate('location.island', 'name');
+  const property = await RentalProperty.findById(propertyId).populate('address.island', 'name');
   if (!property) throw new Error('Property not found');
 
   const landlordId = property.createdBy;
@@ -57,7 +57,7 @@ export const getLandlordInquiriesService = async (landlordId, { page = 1, limit 
   const total = await Inquiry.countDocuments(filter);
 
   const inquiries = await Inquiry.find(filter)
-    .populate('property', 'basicInformation.propertyTitle location.island photos')
+    .populate('property', 'basicInformation.propertyTitle address.island photos')
     .populate('sentBy',   'firstName lastName email profileImage')
     .populate('replies.repliedBy', 'firstName lastName')
     .sort({ createdAt: -1 })
@@ -140,7 +140,7 @@ export const adminGetAllInquiriesService = async ({ page = 1, limit = 10, status
   const total = await Inquiry.countDocuments(filter);
 
   const inquiries = await Inquiry.find(filter)
-    .populate('property', 'basicInformation.propertyTitle location.island')
+    .populate('property', 'basicInformation.propertyTitle address.island')
     .populate('landlord', 'firstName lastName email role')
     .populate('sentBy',   'firstName lastName email')
     .populate('replies.repliedBy',    'firstName lastName')

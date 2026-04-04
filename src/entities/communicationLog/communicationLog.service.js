@@ -6,7 +6,7 @@ import { createPaginationInfo } from '../../lib/pagination.js';
 
 // Get property ids by island
 const getPropertyIdsByIsland = async (island) => {
-  return RentalProperty.find({ 'location.island': island }).distinct('_id');
+  return RentalProperty.find({ 'address.island': island }).distinct('_id');
 };
 
 
@@ -40,7 +40,7 @@ export const getCommunicationLogsService = async ({ page = 1, limit = 10, search
     }
 
     const inquiries = await Inquiry.find(inquiryFilter)
-      .populate('property', 'basicInformation.propertyTitle location.island')
+      .populate('property', 'basicInformation.propertyTitle address.island')
       .populate('landlord', 'firstName lastName email')
       .populate('sentBy',   'firstName lastName email')
       .sort({ createdAt: -1 });
@@ -97,7 +97,7 @@ export const getCommunicationLogsService = async ({ page = 1, limit = 10, search
     }
 
     const appointments = await Appointment.find(apptFilter)
-      .populate('property', 'basicInformation.propertyTitle location.island')
+      .populate('property', 'basicInformation.propertyTitle address.island')
       .populate('owner',    'firstName lastName email')
       .populate('bookedBy', 'firstName lastName email')
       .sort({ createdAt: -1 });

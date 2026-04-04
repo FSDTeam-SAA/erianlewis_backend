@@ -150,7 +150,7 @@ export const getMyAppointmentsService = async (ownerId, { page = 1, limit = 10, 
 
   const total = await Appointment.countDocuments(filter);
   const appointments = await Appointment.find(filter)
-    .populate('property', 'basicInformation.propertyTitle location.island')
+    .populate('property', 'basicInformation.propertyTitle address.island')
     .populate('bookedBy', 'firstName lastName email')
     .sort({ date: 1 })
     .skip((numericPage - 1) * numericLimit)
