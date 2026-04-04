@@ -18,7 +18,7 @@ export const createInquiryService = async (payload, sentBy = null) => {
   if (!email)      throw new Error('Email is required');
   if (!message)    throw new Error('Message is required');
 
-  const property = await RentalProperty.findById(propertyId).populate('address.island', 'name');
+  const property = await RentalProperty.findById(propertyId).populate('location.island', 'name');
   if (!property) throw new Error('Property not found');
 
   const landlordId = property.createdBy;
@@ -47,24 +47,37 @@ export const createInquiryService = async (payload, sentBy = null) => {
 // LANDLORD — View & reply to inquiries
 // ─────────────────────────────────────────────
 
-export const getLandlordInquiriesService = async (landlordId, { page = 1, limit = 10, status }) => {
+export const getLandlordInquiriesService = async (landlordId, { page = 1, limit = 10, status, propertyId }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = { landlord: landlordId };
-  if (status) filter.status = status;
+  if (status)     filter.status   = status;
+  if (propertyId) filter.property = propertyId;
 
   const total = await Inquiry.countDocuments(filter);
 
   const inquiries = await Inquiry.find(filter)
-    .populate('property', 'basicInformation.propertyTitle address.island photos')
+    .populate('property', 'basicInformation.propertyTitle location.island photos')
     .populate('sentBy',   'firstName lastName email profileImage')
     .populate('replies.repliedBy', 'firstName lastName')
     .sort({ createdAt: -1 })
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return { inquiries, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+  // counts for dashboard cards
+  const [allCount, newCount, readCount, repliedCount] = await Promise.all([
+    Inquiry.countDocuments({ landlord: landlordId }),
+    Inquiry.countDocuments({ landlord: landlordId, status: 'new' }),
+    Inquiry.countDocuments({ landlord: landlordId, status: 'read' }),
+    Inquiry.countDocuments({ landlord: landlordId, status: 'replied' }),
+  ]);
+
+  return {
+    counts: { all: allCount, new: newCount, read: readCount, replied: repliedCount },
+    inquiries,
+    paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
+  };
 };
 
 
@@ -112,7 +125,7 @@ export const replyToInquiryService = async (landlordId, inquiryId, message) => {
 
 
 export const updateInquiryStatusService = async (landlordId, inquiryId, status) => {
-  const validStatuses = ['new', 'replied', 'closed'];
+  const validStatuses = ['new', 'read', 'replied', 'closed'];
   if (!validStatuses.includes(status)) throw new Error('Invalid status');
 
   const inquiry = await Inquiry.findOne({ _id: inquiryId, landlord: landlordId });
@@ -140,7 +153,7 @@ export const adminGetAllInquiriesService = async ({ page = 1, limit = 10, status
   const total = await Inquiry.countDocuments(filter);
 
   const inquiries = await Inquiry.find(filter)
-    .populate('property', 'basicInformation.propertyTitle address.island')
+    .populate('property', 'basicInformation.propertyTitle location.island')
     .populate('landlord', 'firstName lastName email role')
     .populate('sentBy',   'firstName lastName email')
     .populate('replies.repliedBy',    'firstName lastName')
