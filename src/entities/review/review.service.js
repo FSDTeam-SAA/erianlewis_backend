@@ -67,7 +67,7 @@ export const getPropertyReviewsService = async (propertyId, { page = 1, limit = 
  */
 export const getMyReviewsService = async (userId) => {
   return Review.find({ user: userId })
-    .populate("property", "basicInformation.propertyTitle location.island")
+    .populate("property", "basicInformation.propertyTitle address.island")
     .sort({ createdAt: -1 });
 };
 
@@ -78,7 +78,7 @@ export const getSingleReviewService = async (reviewId, userId, isAdmin = false) 
   const filter = isAdmin ? { _id: reviewId } : { _id: reviewId, user: userId };
   const review = await Review.findOne(filter)
     .populate("user",     "firstName lastName email profileImage")
-    .populate("property", "basicInformation.propertyTitle location.island");
+    .populate("property", "basicInformation.propertyTitle address.island");
   if (!review) throw new Error("Review not found");
   return review;
 };
@@ -125,7 +125,7 @@ export const adminGetAllReviewsService = async ({ page = 1, limit = 10, status, 
 
   const reviews = await Review.find(filter)
     .populate('user',     'firstName lastName email profileImage role')
-    .populate('property', 'basicInformation.propertyTitle location.island createdBy')
+    .populate('property', 'basicInformation.propertyTitle address.island createdBy')
     .sort({ createdAt: -1 })
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);

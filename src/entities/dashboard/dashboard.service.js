@@ -57,7 +57,7 @@ export const getAdminStatsService = async () => {
       .sort({ createdAt: -1 })
       .limit(5),
     RentalProperty.find()
-      .populate('location.island', 'name')
+      .populate('address.island', 'name')
       .populate('createdBy', 'firstName lastName email')
       .sort({ createdAt: -1 })
       .limit(5),
