@@ -90,6 +90,7 @@ export const createAppointmentService = async (payload, bookedBy = null) => {
 
   const property = await RentalProperty.findById(propertyId);
   if (!property) throw new Error('Property not found');
+  if (!property.createdBy) throw new Error("Property has no owner. Please re-create the property while logged in.");
 
   const ownerId = property.createdBy;
   const appointmentDate = new Date(date);
@@ -134,12 +135,13 @@ export const createAppointmentService = async (payload, bookedBy = null) => {
 /**
  * Get appointments for the logged-in owner (landlord/agent)
  */
-export const getMyAppointmentsService = async (ownerId, { page = 1, limit = 10, status, date }) => {
+export const getMyAppointmentsService = async (ownerId, { page = 1, limit = 10, status, date, propertyId }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = { owner: ownerId };
-  if (status) filter.status = status;
+  if (status)     filter.status   = status;
+  if (propertyId) filter.property = propertyId;
   if (date) {
     const d = new Date(date);
     filter.date = {
@@ -150,13 +152,32 @@ export const getMyAppointmentsService = async (ownerId, { page = 1, limit = 10, 
 
   const total = await Appointment.countDocuments(filter);
   const appointments = await Appointment.find(filter)
-    .populate('property', 'basicInformation.propertyTitle address.island')
+    .populate('property', 'basicInformation.propertyTitle location.island')
     .populate('bookedBy', 'firstName lastName email')
     .sort({ date: 1 })
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return { appointments, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+  // counts for dashboard cards
+  const [allCount, pendingCount, confirmedCount, completedCount, cancelledCount] = await Promise.all([
+    Appointment.countDocuments({ owner: ownerId }),
+    Appointment.countDocuments({ owner: ownerId, status: 'pending' }),
+    Appointment.countDocuments({ owner: ownerId, status: 'confirmed' }),
+    Appointment.countDocuments({ owner: ownerId, status: 'completed' }),
+    Appointment.countDocuments({ owner: ownerId, status: 'cancelled' }),
+  ]);
+
+  return {
+    counts: {
+      all:       allCount,
+      pending:   pendingCount,
+      confirmed: confirmedCount,
+      completed: completedCount,
+      cancelled: cancelledCount,
+    },
+    appointments,
+    paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
+  };
 };
 
 
