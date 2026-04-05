@@ -38,8 +38,8 @@ export const createInquiry = async (req, res, next) => {
 
 export const getLandlordInquiries = async (req, res, next) => {
   try {
-    const { page, limit, status } = req.query;
-    const data = await getLandlordInquiriesService(req.user._id, { page, limit, status });
+    const { page, limit, status, propertyId } = req.query;
+    const data = await getLandlordInquiriesService(req.user._id, { page, limit, status, propertyId });
     return generateResponse(res, 200, true, 'Inquiries fetched', data);
   } catch (error) { next(error); }
 };
