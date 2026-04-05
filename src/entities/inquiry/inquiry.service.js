@@ -66,7 +66,7 @@ export const getLandlordInquiriesService = async (
   const inquiries = await Inquiry.find(filter)
     .populate(
       'property',
-      'basicInformation.propertyTitle location.island photos'
+      'basicInformation.propertyTitle location.island photos listingType'
     )
     .populate('sentBy', 'firstName lastName email profileImage')
     .populate('replies.repliedBy', 'firstName lastName')
@@ -185,9 +185,10 @@ export const adminGetAllInquiriesService = async ({
   const total = await Inquiry.countDocuments(filter);
 
   const inquiries = await Inquiry.find(filter)
-
-    .populate('property', 'basicInformation.propertyTitle location.island')
-
+    .populate(
+      'property',
+      'basicInformation.propertyTitle location.island listingType'
+    )
     .populate('landlord', 'firstName lastName email role')
     .populate('sentBy', 'firstName lastName email')
     .populate('replies.repliedBy', 'firstName lastName')
