@@ -57,7 +57,7 @@ export const getLandlordInquiriesService = async (landlordId, { page = 1, limit 
   const total = await Inquiry.countDocuments(filter);
 
   const inquiries = await Inquiry.find(filter)
-    .populate('property', 'basicInformation.propertyTitle address.island photos')
+    .populate('property', 'basicInformation.propertyTitle address.island photos listingType')
     .populate('sentBy',   'firstName lastName email profileImage')
     .populate('replies.repliedBy', 'firstName lastName')
     .sort({ createdAt: -1 })
@@ -70,7 +70,7 @@ export const getLandlordInquiriesService = async (landlordId, { page = 1, limit 
 
 export const getLandlordInquiryByIdService = async (landlordId, inquiryId) => {
   const inquiry = await Inquiry.findOne({ _id: inquiryId, landlord: landlordId })
-    .populate('property', 'basicInformation location photos')
+    .populate('property', 'basicInformation location photos listingType')
     .populate('sentBy',   'firstName lastName email profileImage')
     .populate('replies.repliedBy', 'firstName lastName email');
   if (!inquiry) throw new Error('Inquiry not found');
@@ -140,7 +140,7 @@ export const adminGetAllInquiriesService = async ({ page = 1, limit = 10, status
   const total = await Inquiry.countDocuments(filter);
 
   const inquiries = await Inquiry.find(filter)
-    .populate('property', 'basicInformation.propertyTitle address.island')
+    .populate('property', 'basicInformation.propertyTitle address.island listingType')
     .populate('landlord', 'firstName lastName email role')
     .populate('sentBy',   'firstName lastName email')
     .populate('replies.repliedBy',    'firstName lastName')
@@ -155,7 +155,7 @@ export const adminGetAllInquiriesService = async ({ page = 1, limit = 10, status
 
 export const adminGetInquiryByIdService = async (inquiryId) => {
   const inquiry = await Inquiry.findById(inquiryId)
-    .populate('property', 'basicInformation location photos')
+    .populate('property', 'basicInformation location photos listingType')
     .populate('landlord', 'firstName lastName email role profileImage')
     .populate('sentBy',   'firstName lastName email profileImage')
     .populate('replies.repliedBy',  'firstName lastName email')
