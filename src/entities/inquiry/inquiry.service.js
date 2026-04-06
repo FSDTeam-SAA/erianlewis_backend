@@ -76,7 +76,7 @@ export const getLandlordInquiriesService = async (
     Inquiry.countDocuments({ landlord: landlordId }),
     Inquiry.countDocuments({ landlord: landlordId, status: 'new' }),
     Inquiry.countDocuments({ landlord: landlordId, status: 'read' }),
-    Inquiry.countDocuments({ landlord: landlordId, status: 'replied' }),
+    Inquiry.countDocuments({ landlord: landlordId, status: 'replied' })
   ]);
 
   return {
@@ -87,7 +87,7 @@ export const getLandlordInquiriesService = async (
       replied: repliedCount,
     },
     inquiries,
-    paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
+    paginationInfo: createPaginationInfo(numericPage, numericLimit, total)
   };
 };
 

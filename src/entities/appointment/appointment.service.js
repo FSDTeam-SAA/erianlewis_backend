@@ -2,6 +2,48 @@ import Appointment, { Availability, BlockedDate } from './appointment.model.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
 
+const parseTimeToMinutes = (value) => {
+  if (!value) return null;
+
+  const normalized = String(value).trim().toUpperCase();
+  const match = normalized.match(/^(\d{1,2}):(\d{2})(?:\s?(AM|PM))?$/);
+  if (!match) return null;
+
+  let hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const meridiem = match[3];
+
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
+
+  if (meridiem) {
+    if (meridiem === 'AM' && hours === 12) hours = 0;
+    if (meridiem === 'PM' && hours !== 12) hours += 12;
+  }
+
+  return hours * 60 + minutes;
+};
+
+const isTimeWithinSlot = (time, slot) => {
+  const timeMinutes = parseTimeToMinutes(time);
+  const startMinutes = parseTimeToMinutes(slot?.start);
+  const endMinutes = parseTimeToMinutes(slot?.end);
+
+  if (
+    timeMinutes === null ||
+    startMinutes === null ||
+    endMinutes === null
+  ) {
+    return time >= slot.start && time < slot.end;
+  }
+
+  // If end is earlier than start, treat the slot as spanning to midnight.
+  if (endMinutes <= startMinutes) {
+    return timeMinutes >= startMinutes || timeMinutes < endMinutes;
+  }
+
+  return timeMinutes >= startMinutes && timeMinutes < endMinutes;
+};
+
 
 // ─────────────────────────────────────────────
 // AVAILABILITY
@@ -112,7 +154,7 @@ export const createAppointmentService = async (payload, bookedBy = null) => {
 
   if (availability?.schedule?.[dayName]?.length) {
     const slots = availability.schedule[dayName];
-    const inSlot = slots.some(slot => time >= slot.start && time < slot.end);
+    const inSlot = slots.some(slot => isTimeWithinSlot(time, slot));
     if (!inSlot) throw new Error('Selected time is not in available slots for this day');
   }
 
