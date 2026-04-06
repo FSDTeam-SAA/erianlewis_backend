@@ -38,7 +38,7 @@ export const createInquiryService = async (payload, sentBy = null) => {
     fullName,
     email,
     phone: phone || '',
-    message,
+    message
   });
 
   return inquiry;
@@ -84,7 +84,7 @@ export const getLandlordInquiriesService = async (
       all: allCount,
       new: newCount,
       read: readCount,
-      replied: repliedCount,
+      replied: repliedCount
     },
     inquiries,
     paginationInfo: createPaginationInfo(numericPage, numericLimit, total)
@@ -94,7 +94,7 @@ export const getLandlordInquiriesService = async (
 export const getLandlordInquiryByIdService = async (landlordId, inquiryId) => {
   const inquiry = await Inquiry.findOne({
     _id: inquiryId,
-    landlord: landlordId,
+    landlord: landlordId
   })
     .populate('property', 'basicInformation location photos listingType')
     .populate('sentBy', 'firstName lastName email profileImage')
@@ -109,7 +109,7 @@ export const replyToInquiryService = async (landlordId, inquiryId, message) => {
 
   const inquiry = await Inquiry.findOne({
     _id: inquiryId,
-    landlord: landlordId,
+    landlord: landlordId
   })
     .populate('property', 'basicInformation.propertyTitle')
     .populate('landlord', 'firstName lastName');
@@ -132,8 +132,8 @@ export const replyToInquiryService = async (landlordId, inquiryId, message) => {
       ownerName,
       propertyTitle,
       replyMessage: message,
-      originalMessage: inquiry.message,
-    }),
+      originalMessage: inquiry.message
+    })
   }).catch((err) => {
     console.error('Inquiry reply email error:', err.message);
   });
@@ -151,7 +151,7 @@ export const updateInquiryStatusService = async (
 
   const inquiry = await Inquiry.findOne({
     _id: inquiryId,
-    landlord: landlordId,
+    landlord: landlordId
   });
   if (!inquiry) throw new Error('Inquiry not found');
 
@@ -169,7 +169,7 @@ export const adminGetAllInquiriesService = async ({
   limit = 10,
   status,
   propertyId,
-  landlordId,
+  landlordId
 }) => {
   const numericPage = Number(page) || 1;
   const numericLimit = Number(limit) || 10;
@@ -196,7 +196,7 @@ export const adminGetAllInquiriesService = async ({
 
   return {
     inquiries,
-    paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
+    paginationInfo: createPaginationInfo(numericPage, numericLimit, total)
   };
 };
 
@@ -230,8 +230,7 @@ export const deleteAdminNoteService = async (adminId, inquiryId, noteId) => {
 
   const noteIndex = inquiry.adminNotes.findIndex(
     (n) =>
-      n._id.toString() === noteId &&
-      n.addedBy.toString() === adminId.toString()
+      n._id.toString() === noteId && n.addedBy.toString() === adminId.toString()
   );
   if (noteIndex === -1) throw new Error('Note not found');
 
