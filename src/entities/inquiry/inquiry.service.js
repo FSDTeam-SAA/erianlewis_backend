@@ -18,7 +18,7 @@ export const createInquiryService = async (payload, sentBy = null) => {
   if (!message) throw new Error('Message is required');
 
   const property = await RentalProperty.findById(propertyId).populate(
-    'location.island',
+    'address.island',
     'name'
   );
   if (!property) throw new Error('Property not found');
@@ -38,16 +38,14 @@ export const createInquiryService = async (payload, sentBy = null) => {
     fullName,
     email,
     phone: phone || '',
-    message
+    message,
   });
-
-  const propertyTitle = property.basicInformation?.propertyTitle || 'Property';
 
   return inquiry;
 };
 
 // ─────────────────────────────────────────────
-// LANDLORD — View & reply to inquiries
+// LANDLORD / AGENT — View & reply to inquiries
 // ─────────────────────────────────────────────
 
 export const getLandlordInquiriesService = async (
@@ -74,7 +72,6 @@ export const getLandlordInquiriesService = async (
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  // counts for dashboard cards
   const [allCount, newCount, readCount, repliedCount] = await Promise.all([
     Inquiry.countDocuments({ landlord: landlordId }),
     Inquiry.countDocuments({ landlord: landlordId, status: 'new' }),
@@ -87,7 +84,7 @@ export const getLandlordInquiriesService = async (
       all: allCount,
       new: newCount,
       read: readCount,
-      replied: repliedCount
+      replied: repliedCount,
     },
     inquiries,
     paginationInfo: createPaginationInfo(numericPage, numericLimit, total)
@@ -97,11 +94,12 @@ export const getLandlordInquiriesService = async (
 export const getLandlordInquiryByIdService = async (landlordId, inquiryId) => {
   const inquiry = await Inquiry.findOne({
     _id: inquiryId,
-    landlord: landlordId
+    landlord: landlordId,
   })
     .populate('property', 'basicInformation location photos listingType')
     .populate('sentBy', 'firstName lastName email profileImage')
     .populate('replies.repliedBy', 'firstName lastName email');
+
   if (!inquiry) throw new Error('Inquiry not found');
   return inquiry;
 };
@@ -111,7 +109,7 @@ export const replyToInquiryService = async (landlordId, inquiryId, message) => {
 
   const inquiry = await Inquiry.findOne({
     _id: inquiryId,
-    landlord: landlordId
+    landlord: landlordId,
   })
     .populate('property', 'basicInformation.propertyTitle')
     .populate('landlord', 'firstName lastName');
@@ -126,7 +124,6 @@ export const replyToInquiryService = async (landlordId, inquiryId, message) => {
     inquiry.property?.basicInformation?.propertyTitle || 'Property';
   const ownerName = `${inquiry.landlord.firstName} ${inquiry.landlord.lastName}`;
 
-  // Email the sender the reply
   sendEmail({
     to: inquiry.email,
     subject: `Reply from landlord regarding ${propertyTitle}`,
@@ -135,8 +132,8 @@ export const replyToInquiryService = async (landlordId, inquiryId, message) => {
       ownerName,
       propertyTitle,
       replyMessage: message,
-      originalMessage: inquiry.message
-    })
+      originalMessage: inquiry.message,
+    }),
   }).catch((err) => {
     console.error('Inquiry reply email error:', err.message);
   });
@@ -154,7 +151,7 @@ export const updateInquiryStatusService = async (
 
   const inquiry = await Inquiry.findOne({
     _id: inquiryId,
-    landlord: landlordId
+    landlord: landlordId,
   });
   if (!inquiry) throw new Error('Inquiry not found');
 
@@ -172,7 +169,7 @@ export const adminGetAllInquiriesService = async ({
   limit = 10,
   status,
   propertyId,
-  landlordId
+  landlordId,
 }) => {
   const numericPage = Number(page) || 1;
   const numericLimit = Number(limit) || 10;
@@ -199,7 +196,7 @@ export const adminGetAllInquiriesService = async ({
 
   return {
     inquiries,
-    paginationInfo: createPaginationInfo(numericPage, numericLimit, total)
+    paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
   };
 };
 
@@ -210,6 +207,7 @@ export const adminGetInquiryByIdService = async (inquiryId) => {
     .populate('sentBy', 'firstName lastName email profileImage')
     .populate('replies.repliedBy', 'firstName lastName email')
     .populate('adminNotes.addedBy', 'firstName lastName email');
+
   if (!inquiry) throw new Error('Inquiry not found');
   return inquiry;
 };
@@ -232,7 +230,8 @@ export const deleteAdminNoteService = async (adminId, inquiryId, noteId) => {
 
   const noteIndex = inquiry.adminNotes.findIndex(
     (n) =>
-      n._id.toString() === noteId && n.addedBy.toString() === adminId.toString()
+      n._id.toString() === noteId &&
+      n.addedBy.toString() === adminId.toString()
   );
   if (noteIndex === -1) throw new Error('Note not found');
 
