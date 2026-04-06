@@ -83,26 +83,51 @@ export const getUserById = async (userId) => {
 
 
 // Update user profile (self)
-export const updateUser = async ({ id, ...updateData }) => {
+export const updateUser = async ({ id, currentPassword, ...updateData }) => {
   // prevent updating sensitive fields
   delete updateData.password;
   delete updateData.role;
   delete updateData.accountStatus;
   delete updateData.subscription;
+  delete updateData.refreshToken;
+
+  const user = await User.findById(id);
+  if (!user) throw new Error('User not found');
+
+  // Require the current password when updating email
+  if (updateData.email) {
+    // Skip email update if it is the same as current
+    if (updateData.email === user.email) {
+      delete updateData.email;
+    } else {
+      if (!currentPassword) throw new Error('Current password is required to change email');
+
+      const isMatch = await user.comparePassword(id, currentPassword);
+      if (!isMatch) throw new Error('Invalid password');
+
+      const emailTaken = await User.findOne({ email: updateData.email, _id: { $ne: id } });
+      if (emailTaken) throw new Error('Email already in use');
+    }
+  }
 
   const updatedUser = await User.findByIdAndUpdate(id, updateData, {
     new: true, runValidators: true,
   }).select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
 
-  if (!updatedUser) throw new Error('User not found');
   return updatedUser;
 };
 
 
 // Delete own account
-export const deleteUser = async (userId) => {
-  const deletedUser = await User.findByIdAndDelete(userId);
-  if (!deletedUser) throw new Error('User not found');
+export const deleteUser = async (userId, currentPassword) => {
+  const user = await User.findById(userId);
+  if (!user) throw new Error('User not found');
+  if (!currentPassword) throw new Error('Current password is required to delete account');
+
+  const isMatch = await user.comparePassword(userId, currentPassword);
+  if (!isMatch) throw new Error('Invalid password');
+
+  await User.findByIdAndDelete(userId);
   return true;
 };
 

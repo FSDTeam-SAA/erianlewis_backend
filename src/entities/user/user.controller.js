@@ -79,16 +79,34 @@ export const updateUserProfileController = async (req, res) => {
     const updatedUser = await updateUser({ id: req.user._id, ...req.body });
     generateResponse(res, 200, true, "User profile updated successfully", updatedUser);
   } catch (error) {
-    generateResponse(res, 500, false, "Failed to update profile", null);
+    if (error.message === 'Current password is required to change email') {
+      return generateResponse(res, 400, false, error.message, null);
+    }
+    if (error.message === 'Invalid password') {
+      return generateResponse(res, 401, false, error.message, null);
+    }
+    if (error.message === 'Email already in use') {
+      return generateResponse(res, 409, false, error.message, null);
+    }
+    generateResponse(res, 500, false, error.message || "Failed to update profile", null);
   }
 };
 
 export const deleteOwnAccountController = async (req, res) => {
   try {
-    await deleteUser(req.user._id);
+    await deleteUser(req.user._id, req.body?.currentPassword);
     generateResponse(res, 200, true, "Your account has been deleted", null);
   } catch (error) {
-    generateResponse(res, 500, false, "Failed to delete account", null);
+    if (error.message === 'Current password is required to delete account') {
+      return generateResponse(res, 400, false, error.message, null);
+    }
+    if (error.message === 'Invalid password') {
+      return generateResponse(res, 401, false, error.message, null);
+    }
+    if (error.message === 'User not found') {
+      return generateResponse(res, 404, false, error.message, null);
+    }
+    generateResponse(res, 500, false, error.message || "Failed to delete account", null);
   }
 };
 
