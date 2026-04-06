@@ -5,7 +5,11 @@ import {
   getAllIslands,
   getIslandById,
   updateIsland,
+  getIslandOverviewService,
+  getIslandListingsService,
 } from './island.service.js';
+
+// ─── CRUD ────────────────────────────────────────────────────────────────────
 
 export const createIslandController = async (req, res) => {
   try {
@@ -57,5 +61,28 @@ export const deleteIslandController = async (req, res) => {
   } catch (error) {
     const status = error.message.includes('not found') ? 404 : 500;
     generateResponse(res, status, false, error.message || 'Failed to delete island', null);
+  }
+};
+
+// ─── OVERVIEW ────────────────────────────────────────────────────────────────
+
+export const getIslandOverview = async (req, res, next) => {
+  try {
+    const data = await getIslandOverviewService();
+    generateResponse(res, 200, true, 'Island overview fetched', data);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─── LISTINGS ────────────────────────────────────────────────────────────────
+
+export const getIslandListings = async (req, res, next) => {
+  try {
+    const { page, limit, listingType } = req.query;
+    const data = await getIslandListingsService(req.params.id, { page, limit, listingType });
+    generateResponse(res, 200, true, 'Island listings fetched', data);
+  } catch (error) {
+    next(error);
   }
 };
