@@ -16,7 +16,7 @@ const router = express.Router();
 router.get('/overview', verifyToken, adminMiddleware, getIslandOverview);
 
 // ─── CRUD ─────────────────────────────────────────────────────────────────────
-router.get('/', verifyToken, adminMiddleware, getAllIslandsController);
+router.get('/', verifyToken,  getAllIslandsController);
 router.get('/:id',  getIslandByIdController);
 
 router.post('/',verifyToken, adminMiddleware, createIslandController);
