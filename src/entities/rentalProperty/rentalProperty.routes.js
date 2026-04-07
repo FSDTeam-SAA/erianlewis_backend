@@ -9,6 +9,7 @@ import {
   disableListingController,
   enableListingController,
   adminDeleteListingController,
+  getRentalPropertiesForMapController,
 } from "./rentalProperty.controller.js";
 import { upload } from "../../core/middlewares/multer.js";
 import { verifyToken, adminMiddleware, optionalAuth } from "../../core/middlewares/authMiddleware.js";
@@ -23,6 +24,9 @@ router.delete("/admin/:id",         verifyToken, adminMiddleware, adminDeleteLis
 
 // Public — optionalAuth for role-based filtering (guest/user=all, landlord/agent=own only)
 router.get("/",    optionalAuth, getAllRentalPropertiesController);
+
+router.get("/map-pins", optionalAuth, getRentalPropertiesForMapController);
+
 router.get("/:id", optionalAuth, getRentalPropertyByIdController);
 
 // Owner — create, update, delete own listings
