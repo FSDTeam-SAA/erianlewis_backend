@@ -377,3 +377,88 @@ export const adminDeleteListingService = async (id, adminId, adminEmail) => {
 
   return true;
 };
+
+
+export const getRentalPropertiesForMap = async ({
+  search, date, userId, island, status, type,
+  listingType, minPrice, maxPrice, bedrooms,
+  bathrooms, petFriendly, amenities,
+}) => {
+  const filter = buildSearchFilter(search, date); // reuse your existing helper
+
+  if (userId)      filter.createdBy                       = userId;
+  if (island)      filter["address.island"]               = island;
+  if (status)      filter.status                          = status;
+  if (type) {
+    const categoryId = await tryResolveCategoryId(type);
+    if (!categoryId) return { pins: [] };
+    filter["basicInformation.propertyType"] = categoryId;
+  }
+  if (listingType) filter.listingType                     = listingType;
+
+  if (minPrice || maxPrice) {
+    filter["basicInformation.monthlyRent"] = {};
+    if (minPrice) filter["basicInformation.monthlyRent"].$gte = Number(minPrice);
+    if (maxPrice) filter["basicInformation.monthlyRent"].$lte = Number(maxPrice);
+  }
+
+  if (bedrooms) {
+    const n = Number(bedrooms);
+    filter["propertyDetails.bedrooms"] = n >= 5 ? { $gte: 5 } : n;
+  }
+
+  if (bathrooms) {
+    const n = Number(bathrooms);
+    filter["propertyDetails.bathrooms"] = n >= 5 ? { $gte: 5 } : n;
+  }
+
+  if (petFriendly === "true") {
+    filter["rentalTerms.additional.petFriendly"] = true;
+  }
+
+  if (amenities) {
+    const list = Array.isArray(amenities) ? amenities : amenities.split(",").map((a) => a.trim());
+    filter["amenities.amenities"] = { $all: list };
+  }
+
+  // Only return properties that actually have coordinates
+  filter["location.geo.coordinates"] = { $exists: true, $ne: [] };
+
+  const pins = await RentalProperty.find(filter)
+// After
+.select(
+  "_id basicInformation.propertyTitle basicInformation.monthlyRent " +
+  "basicInformation.preferredCurrency location " +   // <-- full location
+  "address " +                                        // <-- full address
+  "propertyDetails.bedrooms propertyDetails.bathrooms " +
+  "listingType photos"
+)
+    .populate("address.island", "name")
+    .lean();                           // plain JS objects — faster, less memory
+
+return {
+  pins: pins.map((p) => ({
+    _id:        p._id,
+    title:      p.basicInformation?.propertyTitle,
+    price:      p.basicInformation?.monthlyRent,
+    currency:   p.basicInformation?.preferredCurrency,
+    listingType: p.listingType,
+    location: {
+      lat:         p.location?.lat,
+      lng:         p.location?.lng,
+      coordinates: {
+        lat: p.location?.geo?.coordinates?.[1],
+        lng: p.location?.geo?.coordinates?.[0],
+      },
+    },
+    address: {
+      street: p.address?.streetNumber,
+      city:   p.address?.cityTown,
+      island: p.address?.island?.name,
+    },
+    bedrooms:  p.propertyDetails?.bedrooms,
+    bathrooms: p.propertyDetails?.bathrooms,
+    thumbnail: p.photos?.[0]?.url ?? null,
+  })),
+};
+};

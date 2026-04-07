@@ -10,6 +10,7 @@ import {
   disableListingService,
   enableListingService,
   adminDeleteListingService,
+  getRentalPropertiesForMap,
 } from "./rentalProperty.service.js";
 
 const parseBodyIfNeeded = (body) => {
@@ -163,5 +164,31 @@ export const adminDeleteListingController = async (req, res, next) => {
   } catch (error) {
     if (error.message === "Rental property not found") return generateResponse(res, 404, false, error.message, null);
     next(error);
+  }
+};
+
+
+export const getRentalPropertiesForMapController = async (req, res) => {
+  try {
+    const {
+      search, date, island, status, type, listingType,
+      minPrice, maxPrice, bedrooms, bathrooms, petFriendly, amenities,
+    } = req.query;
+
+    const user = req.user;
+
+    const userId =
+      user && [RoleType.LANDLORD, RoleType.AGENT].includes(user.role)
+        ? user._id
+        : undefined;
+
+    const data = await getRentalPropertiesForMap({
+      search, date, userId, island, status, type, listingType,
+      minPrice, maxPrice, bedrooms, bathrooms, petFriendly, amenities,
+    });
+
+    generateResponse(res, 200, true, "Map pins fetched successfully", data);
+  } catch (error) {
+    generateResponse(res, 500, false, "Failed to fetch map pins", null);
   }
 };
