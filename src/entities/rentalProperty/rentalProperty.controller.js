@@ -39,13 +39,32 @@ const parseBodyIfNeeded = (body) => {
 
 export const createRentalPropertyController = async (req, res) => {
   try {
-    const payload  = parseBodyIfNeeded(req.body);
-    const userId   = req.user._id;
-    const property = await createRentalProperty(payload, req.files || [], userId);
-    generateResponse(res, 201, true, "Rental property created successfully", property);
+    const payload = parseBodyIfNeeded(req.body);
+    const userId = req.user._id;
+
+    const property = await createRentalProperty(
+      payload,
+      req.files || [],
+      userId
+    );
+
+    generateResponse(
+      res,
+      201,
+      true,
+      "Rental property created successfully",
+      property
+    );
   } catch (error) {
     const status = error.message.includes("limit reached") ? 403 : 400;
-    generateResponse(res, status, false, error.message || "Failed to create rental property", null);
+
+    generateResponse(
+      res,
+      status,
+      false,
+      error.message || "Failed to create rental property",
+      null
+    );
   }
 };
 
@@ -171,8 +190,18 @@ export const adminDeleteListingController = async (req, res, next) => {
 export const getRentalPropertiesForMapController = async (req, res) => {
   try {
     const {
-      search, date, island, status, type, listingType,
-      minPrice, maxPrice, bedrooms, bathrooms, petFriendly, amenities,
+      search,
+      date,
+      island,
+      status,
+      type,
+      listingType,
+      minPrice,
+      maxPrice,
+      bedrooms,
+      bathrooms,
+      petFriendly,
+      amenities,
     } = req.query;
 
     const user = req.user;
@@ -183,12 +212,24 @@ export const getRentalPropertiesForMapController = async (req, res) => {
         : undefined;
 
     const data = await getRentalPropertiesForMap({
-      search, date, userId, island, status, type, listingType,
-      minPrice, maxPrice, bedrooms, bathrooms, petFriendly, amenities,
+      search,
+      date,
+      userId,
+      island,
+      status,
+      type,
+      listingType,
+      minPrice,
+      maxPrice,
+      bedrooms,
+      bathrooms,
+      petFriendly,
+      amenities,
     });
 
     generateResponse(res, 200, true, "Map pins fetched successfully", data);
   } catch (error) {
+    console.error("Map Fetch Error:", error);
     generateResponse(res, 500, false, "Failed to fetch map pins", null);
   }
 };
