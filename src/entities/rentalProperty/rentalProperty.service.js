@@ -80,38 +80,81 @@ const deletePhotosByPublicIds = async (publicIds = []) => {
   }
 };
 
+/**
+ * Build GeoJSON from lat/lng
+ */
 const buildGeoFromLatLng = (payload) => {
-  if (payload?.location?.lat && payload?.location?.lng) {
-    payload.location.geo = {
-      type: "Point",
-      coordinates: [payload.location.lng, payload.location.lat], // [lng, lat] — GeoJSON order
-    };
+  if (!payload.location) {
+    throw new Error("Location is required");
   }
+
+  const { lat, lng, address } = payload.location;
+
+  if (lat === undefined || lng === undefined) {
+    throw new Error("Latitude and Longitude are required");
+  }
+
+  if (!address) {
+    throw new Error("Location address is required");
+  }
+
+  payload.location.geo = {
+    type: "Point",
+    coordinates: [lng, lat], // MongoDB expects [lng, lat]
+  };
 };
 
-
+/**
+ * Create Rental Property
+ */
 export const createRentalProperty = async (payload, files, userId) => {
-  if (!payload?.basicInformation?.propertyTitle)            throw new Error("Property title is required");
-  if (!payload?.basicInformation?.propertyType)             throw new Error("Property type is required");
-  if (payload?.basicInformation?.monthlyRent === undefined) throw new Error("Monthly rent is required");
-  if (!payload?.basicInformation?.preferredCurrency)        throw new Error("Preferred currency is required");
-  if (!payload?.address?.island)                            throw new Error("Island is required");
+  /** ✅ Basic Validation */
+  if (!payload?.basicInformation?.propertyTitle)
+    throw new Error("Property title is required");
 
-  const category = await resolveCategory(payload.basicInformation.propertyType);
+  if (!payload?.basicInformation?.propertyType)
+    throw new Error("Property type is required");
+
+  if (payload?.basicInformation?.monthlyRent === undefined)
+    throw new Error("Monthly rent is required");
+
+  if (!payload?.basicInformation?.preferredCurrency)
+    throw new Error("Preferred currency is required");
+
+  if (!payload?.address?.island)
+    throw new Error("Island is required");
+
+  if (!payload?.location)
+    throw new Error("Location is required");
+
+  /** ✅ Resolve Category */
+  const category = await resolveCategory(
+    payload.basicInformation.propertyType
+  );
   payload.basicInformation.propertyType = category._id;
 
-  // Auto-build geo from lat/lng
+  /** ✅ Build Geo Location */
   buildGeoFromLatLng(payload);
 
+  /** ✅ User Validation */
   const user = await User.findById(userId).populate("subscription.planId");
+
   if (!user) throw new Error("User not found");
 
+  /** ✅ Subscription Check */
   if (PAID_ROLES.includes(user.role)) {
     const plan = user.subscription?.planId;
-    if (!plan) throw new Error("No active plan found. Please subscribe to a plan first");
+
+    if (!plan)
+      throw new Error(
+        "No active plan found. Please subscribe to a plan first"
+      );
 
     if (plan.maxProperties !== null) {
-      const currentCount = await RentalProperty.countDocuments({ createdBy: userId });
+      const currentCount = await RentalProperty.countDocuments({
+        createdBy: userId,
+      });
+
       if (currentCount >= plan.maxProperties) {
         throw new Error(
           `Property limit reached. Your ${plan.name} plan allows up to ${plan.maxProperties} properties. Please upgrade your plan to add more.`
@@ -120,16 +163,19 @@ export const createRentalProperty = async (payload, files, userId) => {
     }
   }
 
+  /** ✅ Upload Photos */
   const photos = await uploadPhotos(files);
+
+  /** ✅ Create Property */
   const doc = await RentalProperty.create({
     ...payload,
     photos,
-    createdBy:     userId,
+    createdBy: userId,
     createdByRole: user.role || null,
   });
+
   return doc;
 };
-
 
 /**
  * Get all rental properties
@@ -380,26 +426,41 @@ export const adminDeleteListingService = async (id, adminId, adminEmail) => {
 
 
 export const getRentalPropertiesForMap = async ({
-  search, date, userId, island, status, type,
-  listingType, minPrice, maxPrice, bedrooms,
-  bathrooms, petFriendly, amenities,
+  search,
+  date,
+  userId,
+  island,
+  status,
+  type,
+  listingType,
+  minPrice,
+  maxPrice,
+  bedrooms,
+  bathrooms,
+  petFriendly,
+  amenities,
 }) => {
-  const filter = buildSearchFilter(search, date); // reuse your existing helper
+  const filter = buildSearchFilter(search, date);
 
-  if (userId)      filter.createdBy                       = userId;
-  if (island)      filter["address.island"]               = island;
-  if (status)      filter.status                          = status;
+  /** ✅ Filters */
+  if (userId) filter.createdBy = userId;
+  if (island) filter["address.island"] = island;
+  if (status) filter.status = status;
+
   if (type) {
     const categoryId = await tryResolveCategoryId(type);
     if (!categoryId) return { pins: [] };
     filter["basicInformation.propertyType"] = categoryId;
   }
-  if (listingType) filter.listingType                     = listingType;
+
+  if (listingType) filter.listingType = listingType;
 
   if (minPrice || maxPrice) {
     filter["basicInformation.monthlyRent"] = {};
-    if (minPrice) filter["basicInformation.monthlyRent"].$gte = Number(minPrice);
-    if (maxPrice) filter["basicInformation.monthlyRent"].$lte = Number(maxPrice);
+    if (minPrice)
+      filter["basicInformation.monthlyRent"].$gte = Number(minPrice);
+    if (maxPrice)
+      filter["basicInformation.monthlyRent"].$lte = Number(maxPrice);
   }
 
   if (bedrooms) {
@@ -417,48 +478,58 @@ export const getRentalPropertiesForMap = async ({
   }
 
   if (amenities) {
-    const list = Array.isArray(amenities) ? amenities : amenities.split(",").map((a) => a.trim());
+    const list = Array.isArray(amenities)
+      ? amenities
+      : amenities.split(",").map((a) => a.trim());
+
     filter["amenities.amenities"] = { $all: list };
   }
 
-  // Only return properties that actually have coordinates
-  filter["location.geo.coordinates"] = { $exists: true, $ne: [] };
+  /** ✅ ONLY GEO-VALID PROPERTIES */
+  filter["location.geo"] = { $exists: true };
 
+  /** ✅ Query */
   const pins = await RentalProperty.find(filter)
-// After
-.select(
-  "_id basicInformation.propertyTitle basicInformation.monthlyRent " +
-  "basicInformation.preferredCurrency location " +   // <-- full location
-  "address " +                                        // <-- full address
-  "propertyDetails.bedrooms propertyDetails.bathrooms " +
-  "listingType photos"
-)
+    .select(
+      "_id basicInformation.propertyTitle basicInformation.monthlyRent " +
+        "basicInformation.preferredCurrency listingType " +
+        "location address propertyDetails.bedrooms propertyDetails.bathrooms photos"
+    )
     .populate("address.island", "name")
-    .lean();                           // plain JS objects — faster, less memory
+    .lean();
 
-return {
-  pins: pins.map((p) => ({
-    _id:        p._id,
-    title:      p.basicInformation?.propertyTitle,
-    price:      p.basicInformation?.monthlyRent,
-    currency:   p.basicInformation?.preferredCurrency,
-    listingType: p.listingType,
-    location: {
-      lat:         p.location?.lat,
-      lng:         p.location?.lng,
-      coordinates: {
-        lat: p.location?.geo?.coordinates?.[1],
-        lng: p.location?.geo?.coordinates?.[0],
-      },
-    },
-    address: {
-      street: p.address?.streetNumber,
-      city:   p.address?.cityTown,
-      island: p.address?.island?.name,
-    },
-    bedrooms:  p.propertyDetails?.bedrooms,
-    bathrooms: p.propertyDetails?.bathrooms,
-    thumbnail: p.photos?.[0]?.url ?? null,
-  })),
-};
+  /** ✅ Transform Response */
+  return {
+    pins: pins.map((p) => {
+      const coordinates = p.location?.geo?.coordinates || [];
+
+      return {
+        _id: p._id,
+
+        title: p.basicInformation?.propertyTitle,
+        price: p.basicInformation?.monthlyRent,
+        currency: p.basicInformation?.preferredCurrency,
+        listingType: p.listingType,
+
+        /** ✅ CLEAN LOCATION */
+        location: {
+          address: p.location?.address, // NEW FIELD USED
+          lat: p.location?.lat ?? coordinates[1] ?? null,
+          lng: p.location?.lng ?? coordinates[0] ?? null,
+        },
+
+        /** ✅ ADDRESS (MANUAL INPUT) */
+        address: {
+          street: p.address?.streetNumber,
+          city: p.address?.cityTown,
+          island: p.address?.island?.name,
+        },
+
+        bedrooms: p.propertyDetails?.bedrooms,
+        bathrooms: p.propertyDetails?.bathrooms,
+
+        thumbnail: p.photos?.[0]?.url ?? null,
+      };
+    }),
+  };
 };

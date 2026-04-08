@@ -33,17 +33,35 @@ const AddressSchema = new Schema(
 );
 
 /** 2b) Location — coordinates for geo queries */
-const LocationSchema = new Schema(
+/** 2b) Location — precise geo + readable address */
+const GeoPointSchema = new Schema(
   {
-    lat: { type: Number, default: null },
-    lng: { type: Number, default: null },
-    geo: {
-      type:        { type: String, enum: ["Point"], default: "Point" },
-      coordinates: { type: [Number], default: undefined }, // [lng, lat]
+    type: {
+      type: String,
+      enum: ["Point"],
+      default: "Point",
+      required: true,
+    },
+    coordinates: {
+      type: [Number], // [lng, lat]
+      required: true,
     },
   },
   { _id: false }
 );
+
+const LocationSchema = new Schema(
+  {
+    address: { type: String, required: true, trim: true },
+
+    lat: { type: Number, required: true },
+    lng: { type: Number, required: true },
+
+    geo: { type: GeoPointSchema, required: true },
+  },
+  { _id: false }
+);
+
 
 /** 3) Property Details (Residential + Commercial fields together) */
 const PropertyDetailsSchema = new Schema(
