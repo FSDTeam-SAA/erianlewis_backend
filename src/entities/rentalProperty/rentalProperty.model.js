@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 
 const { Schema } = mongoose;
 
-export const CURRENCY_ENUM = ["AED", "AFN", "ALL", "AMD"];
+export const CURRENCY_ENUM = ["AED", "AFN", "ALL", "AMD", "USD", "EUR", "GBP"];
 
 /** 1) Basic Information */
 const BasicInformationSchema = new Schema(
