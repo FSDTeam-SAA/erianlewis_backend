@@ -23,7 +23,7 @@ export const createPlanController = async (req, res, next) => {
 
 export const getPlansController = async (req, res, next) => {
   try {
-    const { page, limit, search, status, role } = req.query; 
+    const { page, limit, search, status, role } = req.query;
     const data = await getPlansService({ page, limit, search, status, role });
     return generateResponse(res, 200, true, 'Plans fetched', data);
   } catch (err) {

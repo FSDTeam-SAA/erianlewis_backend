@@ -19,7 +19,7 @@ export const getPlansService = async ({
 
   const filter = {};
   if (status) filter.status = status;
-  if (role)   filter.targetRoles = role.toUpperCase();
+  if (role)   filter.targetRoles = role; // filter by role e.g. LANDLORD or AGENT
   if (search) {
     filter.$or = [
       { name: new RegExp(search, 'i') },
