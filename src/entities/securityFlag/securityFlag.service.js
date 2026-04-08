@@ -50,8 +50,13 @@ export const getAllFlagsService = async ({ page = 1, limit = 10, status, severit
       const listingCount = flag.user?._id
         ? await RentalProperty.countDocuments({ createdBy: flag.user._id })
         : 0;
+
       const obj = flag.toObject();
-      obj.user.listingCount = listingCount;
+      if (obj.user) {
+        obj.user.listingCount = listingCount;
+      } else {
+        obj.user = null; // user might have been deleted; keep structure predictable
+      }
       return obj;
     })
   );
@@ -72,7 +77,11 @@ export const getFlagByIdService = async (flagId) => {
     : 0;
 
   const obj = flag.toObject();
-  obj.user.listingCount = listingCount;
+  if (obj.user) {
+    obj.user.listingCount = listingCount;
+  } else {
+    obj.user = null;
+  }
   return obj;
 };
 
