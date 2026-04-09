@@ -3,9 +3,9 @@ import { verifyToken, adminMiddleware } from '../../core/middlewares/authMiddlew
 import { multerUpload } from '../../core/middlewares/multer.js';
 import {
   getSettings,
-  saveSettings,
   getSettingsSection,
-  updateSettingsSection,
+  upsertSettings,
+  upsertSettingsSection,
   deleteSettingsSection,
 } from './settings.controller.js';
 
@@ -17,13 +17,13 @@ const pdfUpload = multerUpload([
   { name: 'licensingInformationPdf', maxCount: 1 },
 ]);
 
-// ─── Full document ────────────────────────────────────────────────────────────
-router.get('/',  verifyToken, adminMiddleware, getSettings);
-router.post('/', verifyToken, adminMiddleware, pdfUpload, saveSettings);
+// ─── Full document ─────────────────────────────────────────────────────────────
+router.get('/', verifyToken, adminMiddleware, getSettings);
+router.put('/', verifyToken, adminMiddleware, pdfUpload, upsertSettings);
 
-// ─── Single section ───────────────────────────────────────────────────────────
+// ─── Single section ────────────────────────────────────────────────────────────
 router.get('/:section',    verifyToken, adminMiddleware, getSettingsSection);
-router.put('/:section',    verifyToken, adminMiddleware, pdfUpload, updateSettingsSection);
+router.put('/:section',    verifyToken, adminMiddleware, pdfUpload, upsertSettingsSection);
 router.delete('/:section', verifyToken, adminMiddleware, deleteSettingsSection);
 
 export default router;
