@@ -2,37 +2,73 @@ import Settings from './settings.model.js';
 import cloudinary, { cloudinaryUpload } from '../../lib/cloudinaryUpload.js';
 import { createAuditLog } from '../auditLog/auditLog.helper.js';
 
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+const LEGAL_SECTIONS = ['termsOfService', 'privacyPolicy', 'licensingInformation'];
+
+const SECTION_DEFAULTS = {
+  contactSupport: {
+    phoneNumbers: [], emailAddresses: [], isConfigured: false,
+  },
+  socialLinks: {
+    facebook:     { url: '', enabled: false },
+    instagram:    { url: '', enabled: false },
+    tiktok:       { url: '', enabled: false },
+    linkedin:     { url: '', enabled: false },
+    youtube:      { url: '', enabled: false },
+    isConfigured: false,
+  },
+  knowledgeBase:        { url: '', isConfigured: false },
+  termsOfService:       { content: '', pdfUrl: '', pdfPublicId: '', inputType: 'text', isConfigured: false },
+  privacyPolicy:        { content: '', pdfUrl: '', pdfPublicId: '', inputType: 'text', isConfigured: false },
+  licensingInformation: { content: '', pdfUrl: '', pdfPublicId: '', inputType: 'text', isConfigured: false },
+};
+
+const VALID_SECTIONS = Object.keys(SECTION_DEFAULTS);
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
 const getOrCreate = async () => {
   let doc = await Settings.findOne({ singleton: true });
   if (!doc) doc = await Settings.create({ singleton: true });
   return doc;
 };
 
-export const getSettingsService = async () => {
-  const doc = await Settings.findOne({ singleton: true }).populate('updatedBy', 'firstName lastName email');
-  return doc || await Settings.create({ singleton: true });
+const assertValidSection = (section) => {
+  if (!VALID_SECTIONS.includes(section)) {
+    const err = new Error(`Invalid section: "${section}". Valid sections are: ${VALID_SECTIONS.join(', ')}`);
+    err.status = 400;
+    throw err;
+  }
 };
 
-/**
- * Save all settings in one call
- * Accepts form-data with fields + optional PDF files
- */
-export const saveSettingsService = async (adminId, body, files) => {
-  const doc = await getOrCreate();
+const auditLog = (adminId, action, section) =>
+  createAuditLog({
+    actor:   { userId: adminId, email: '', role: 'ADMIN' },
+    action,
+    entity:  { type: 'platform_config', id: null, label: section },
+    details: { section },
+  });
 
-  // ─── Contact Support ─────────────────────
-  if (body.contactSupport) {
-    const cs = typeof body.contactSupport === 'string' ? JSON.parse(body.contactSupport) : body.contactSupport;
+// ─── Apply section update logic (shared by saveAll + updateSection) ───────────
+
+const applySectionUpdate = async (doc, section, body, files) => {
+  if (section === 'contactSupport') {
+    const cs = typeof body.contactSupport === 'string'
+      ? JSON.parse(body.contactSupport)
+      : (body.contactSupport || body);
+
     doc.contactSupport = {
       phoneNumbers:   cs.phoneNumbers   || [],
       emailAddresses: cs.emailAddresses || [],
       isConfigured:   !!(cs.phoneNumbers?.length || cs.emailAddresses?.length),
     };
-  }
 
-  // ─── Social Links ─────────────────────────
-  if (body.socialLinks) {
-    const sl = typeof body.socialLinks === 'string' ? JSON.parse(body.socialLinks) : body.socialLinks;
+  } else if (section === 'socialLinks') {
+    const sl = typeof body.socialLinks === 'string'
+      ? JSON.parse(body.socialLinks)
+      : (body.socialLinks || body);
+
     const allowed = ['facebook', 'instagram', 'tiktok', 'linkedin', 'youtube'];
     const updated = { isConfigured: false };
     for (const p of allowed) {
@@ -41,50 +77,100 @@ export const saveSettingsService = async (adminId, body, files) => {
     }
     doc.socialLinks = updated;
     doc.markModified('socialLinks');
-  }
 
-  // ─── Knowledge Base ───────────────────────
-  if (body.knowledgeBase) {
-    const kb = typeof body.knowledgeBase === 'string' ? JSON.parse(body.knowledgeBase) : body.knowledgeBase;
+  } else if (section === 'knowledgeBase') {
+    const kb = typeof body.knowledgeBase === 'string'
+      ? JSON.parse(body.knowledgeBase)
+      : (body.knowledgeBase || body);
+
     doc.knowledgeBase = { url: kb.url || '', isConfigured: !!kb.url };
-  }
 
-  // ─── Legal Docs ───────────────────────────
-  const legalSections = {
-    termsOfService:       'termsOfService',
-    privacyPolicy:        'privacyPolicy',
-    licensingInformation: 'licensingInformation',
-  };
-
-  for (const [key, field] of Object.entries(legalSections)) {
-    const pdfFile = files?.[`${key}Pdf`]?.[0];
-    const textContent = body[`${key}Text`];
+  } else if (LEGAL_SECTIONS.includes(section)) {
+    const pdfFile     = files?.[`${section}Pdf`]?.[0];
+    const textContent = body[`${section}Text`] || body.content;
 
     if (pdfFile) {
-      // delete old pdf
-      if (doc[field]?.pdfPublicId) {
-        await cloudinary.uploader.destroy(doc[field].pdfPublicId).catch(() => {});
+      if (doc[section]?.pdfPublicId) {
+        await cloudinary.uploader.destroy(doc[section].pdfPublicId).catch(() => {});
       }
-      const publicId = `legal-${key}-${Date.now()}`;
-      const result = await cloudinaryUpload(pdfFile.path, publicId, 'legal-docs');
-      if (!result?.url) throw new Error(`PDF upload failed for ${key}`);
-      doc[field] = { content: '', pdfUrl: result.url, pdfPublicId: result.public_id, inputType: 'pdf', isConfigured: true };
-      doc.markModified(field);
-    } else if (textContent) {
-      doc[field] = { content: textContent, pdfUrl: '', pdfPublicId: '', inputType: 'text', isConfigured: true };
-      doc.markModified(field);
+      const publicId = `legal-${section}-${Date.now()}`;
+      const result   = await cloudinaryUpload(pdfFile.path, publicId, 'legal-docs');
+      if (!result?.url) throw new Error(`PDF upload failed for ${section}`);
+
+      doc[section] = {
+        content: '', pdfUrl: result.url, pdfPublicId: result.public_id,
+        inputType: 'pdf', isConfigured: true,
+      };
+      doc.markModified(section);
+
+    } else if (textContent !== undefined) {
+      doc[section] = {
+        content: textContent, pdfUrl: '', pdfPublicId: '',
+        inputType: 'text', isConfigured: !!textContent,
+      };
+      doc.markModified(section);
     }
+  }
+};
+
+// ─── Services ─────────────────────────────────────────────────────────────────
+
+export const getSettingsService = async () => {
+  const doc = await Settings.findOne({ singleton: true }).populate('updatedBy', 'firstName lastName email');
+  return doc || await Settings.create({ singleton: true });
+};
+
+export const saveSettingsService = async (adminId, body, files) => {
+  const doc = await getOrCreate();
+
+  for (const section of VALID_SECTIONS) {
+    await applySectionUpdate(doc, section, body, files);
   }
 
   doc.updatedBy = adminId;
   await doc.save();
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: '', role: 'ADMIN' },
-    action:  'config_updated',
-    entity:  { type: 'platform_config', id: null, label: 'settings' },
-    details: {},
-  });
+  await auditLog(adminId, 'config_updated', 'all');
 
   return doc.populate('updatedBy', 'firstName lastName email');
+};
+
+export const getSettingsSectionService = async (section) => {
+  assertValidSection(section);
+
+  const doc = await Settings.findOne({ singleton: true });
+  if (!doc) return SECTION_DEFAULTS[section];
+
+  return doc[section];
+};
+
+export const updateSettingsSectionService = async (adminId, section, body, files) => {
+  assertValidSection(section);
+
+  const doc = await getOrCreate();
+  await applySectionUpdate(doc, section, body, files);
+
+  doc.updatedBy = adminId;
+  await doc.save();
+  await auditLog(adminId, 'config_updated', section);
+
+  return doc[section];
+};
+
+export const deleteSettingsSectionService = async (adminId, section) => {
+  assertValidSection(section);
+
+  const doc = await getOrCreate();
+
+  // Purge Cloudinary PDF if legal section
+  if (LEGAL_SECTIONS.includes(section) && doc[section]?.pdfPublicId) {
+    await cloudinary.uploader.destroy(doc[section].pdfPublicId).catch(() => {});
+  }
+
+  doc[section] = SECTION_DEFAULTS[section];
+  doc.markModified(section);
+  doc.updatedBy = adminId;
+  await doc.save();
+  await auditLog(adminId, 'config_deleted', section);
+
+  return { message: `Section "${section}" has been reset to defaults.` };
 };

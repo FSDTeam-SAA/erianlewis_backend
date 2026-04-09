@@ -1,10 +1,8 @@
 import mongoose from 'mongoose';
 
 const SettingsSchema = new mongoose.Schema({
-  // only one settings doc ever exists
   singleton: { type: Boolean, default: true, unique: true },
 
-  // Support & Resources
   contactSupport: {
     phoneNumbers:   { type: [String], default: [] },
     emailAddresses: { type: [String], default: [] },
@@ -12,12 +10,12 @@ const SettingsSchema = new mongoose.Schema({
   },
 
   socialLinks: {
-    facebook:    { url: { type: String, default: '' }, enabled: { type: Boolean, default: false } },
-    instagram:   { url: { type: String, default: '' }, enabled: { type: Boolean, default: false } },
-    tiktok:      { url: { type: String, default: '' }, enabled: { type: Boolean, default: false } },
-    linkedin:    { url: { type: String, default: '' }, enabled: { type: Boolean, default: false } },
-    youtube:     { url: { type: String, default: '' }, enabled: { type: Boolean, default: false } },
-    isConfigured:{ type: Boolean, default: false },
+    facebook:     { url: { type: String, default: '' }, enabled: { type: Boolean, default: false } },
+    instagram:    { url: { type: String, default: '' }, enabled: { type: Boolean, default: false } },
+    tiktok:       { url: { type: String, default: '' }, enabled: { type: Boolean, default: false } },
+    linkedin:     { url: { type: String, default: '' }, enabled: { type: Boolean, default: false } },
+    youtube:      { url: { type: String, default: '' }, enabled: { type: Boolean, default: false } },
+    isConfigured: { type: Boolean, default: false },
   },
 
   knowledgeBase: {
@@ -25,7 +23,6 @@ const SettingsSchema = new mongoose.Schema({
     isConfigured: { type: Boolean, default: false },
   },
 
-  // Legal
   termsOfService: {
     content:      { type: String, default: '' },
     pdfUrl:       { type: String, default: '' },
