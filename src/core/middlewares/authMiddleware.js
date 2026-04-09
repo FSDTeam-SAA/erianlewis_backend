@@ -12,9 +12,7 @@ export const verifyToken = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, accessTokenSecrete);
-    console.log('Auth Middleware - Decoded Token:', decoded); // Debug log
     const user = await User.findById(decoded._id).select('-password -createdAt -updatedAt -__v');
-    console.log('Auth Middleware - User from DB:', user); // Debug log
     
     if (!user) {
       return generateResponse(res, 401, false, 'User not found', null); 
