@@ -1,12 +1,13 @@
 import { generateResponse } from '../../lib/responseFormate.js';
 import {
   getSettingsService,
-  saveSettingsService,
   getSettingsSectionService,
-  updateSettingsSectionService,
+  upsertSettingsService,
+  upsertSettingsSectionService,
   deleteSettingsSectionService,
 } from './settings.service.js';
 
+// GET /settings
 export const getSettings = async (req, res, next) => {
   try {
     const data = await getSettingsService();
@@ -16,16 +17,7 @@ export const getSettings = async (req, res, next) => {
   }
 };
 
-export const saveSettings = async (req, res, next) => {
-  try {
-    const data = await saveSettingsService(req.user._id, req.body, req.files);
-    return generateResponse(res, 200, true, 'Settings saved', data);
-  } catch (error) {
-    if (error.message.includes('PDF upload failed')) return generateResponse(res, 500, false, error.message, null);
-    next(error);
-  }
-};
-
+// GET /settings/:section
 export const getSettingsSection = async (req, res, next) => {
   try {
     const data = await getSettingsSectionService(req.params.section);
@@ -36,10 +28,22 @@ export const getSettingsSection = async (req, res, next) => {
   }
 };
 
-export const updateSettingsSection = async (req, res, next) => {
+// PUT /settings
+export const upsertSettings = async (req, res, next) => {
   try {
-    const data = await updateSettingsSectionService(req.user._id, req.params.section, req.body, req.files);
-    return generateResponse(res, 200, true, 'Section updated', data);
+    const data = await upsertSettingsService(req.user._id, req.body, req.files);
+    return generateResponse(res, 200, true, 'Settings saved', data);
+  } catch (error) {
+    if (error.message.includes('PDF upload failed')) return generateResponse(res, 500, false, error.message, null);
+    next(error);
+  }
+};
+
+// PUT /settings/:section
+export const upsertSettingsSection = async (req, res, next) => {
+  try {
+    const data = await upsertSettingsSectionService(req.user._id, req.params.section, req.body, req.files);
+    return generateResponse(res, 200, true, 'Section saved', data);
   } catch (error) {
     if (error.status === 400)                        return generateResponse(res, 400, false, error.message, null);
     if (error.message.includes('PDF upload failed')) return generateResponse(res, 500, false, error.message, null);
@@ -47,6 +51,7 @@ export const updateSettingsSection = async (req, res, next) => {
   }
 };
 
+// DELETE /settings/:section
 export const deleteSettingsSection = async (req, res, next) => {
   try {
     const data = await deleteSettingsSectionService(req.user._id, req.params.section);

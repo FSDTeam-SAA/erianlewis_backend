@@ -9,7 +9,7 @@ import appointmentRoutes    from "../../entities/appointment/appointment.routes.
 import reviewRoutes         from "../../entities/review/review.routes.js";
 import inquiryRoutes        from "../../entities/inquiry/inquiry.routes.js";
 import securityFlagRoutes   from "../../entities/securityFlag/securityFlag.routes.js";
-import settingsRoutes        from "../../entities/settings/settings.routes.js";
+import settingsRoutes from "../../entities/settings/settings.routes.js";
 import onboardingRoutes      from "../../entities/onboarding/onboarding.routes.js";
 import communicationLogRoutes from "../../entities/communicationLog/communicationLog.routes.js";
 import auditLogRoutes         from "../../entities/auditLog/auditLog.routes.js";

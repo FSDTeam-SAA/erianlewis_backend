@@ -50,7 +50,7 @@ const auditLog = (adminId, action, section) =>
     details: { section },
   });
 
-// ─── Apply section update logic (shared by saveAll + updateSection) ───────────
+// ─── Shared section upsert logic ──────────────────────────────────────────────
 
 const applySectionUpdate = async (doc, section, body, files) => {
   if (section === 'contactSupport') {
@@ -90,8 +90,9 @@ const applySectionUpdate = async (doc, section, body, files) => {
     const textContent = body[`${section}Text`] || body.content;
 
     if (pdfFile) {
+      // Delete old PDF from Cloudinary if exists
       if (doc[section]?.pdfPublicId) {
-        await cloudinary.uploader.destroy(doc[section].pdfPublicId).catch(() => {});
+        await cloudinary.uploader.destroy(doc[section].pdfPublicId, { resource_type: 'raw' }).catch(() => {});
       }
       const publicId = `legal-${section}-${Date.now()}`;
       const result   = await cloudinaryUpload(pdfFile.path, publicId, 'legal-docs');
@@ -104,6 +105,10 @@ const applySectionUpdate = async (doc, section, body, files) => {
       doc.markModified(section);
 
     } else if (textContent !== undefined) {
+      // If switching from PDF to text, delete old PDF
+      if (doc[section]?.pdfPublicId) {
+        await cloudinary.uploader.destroy(doc[section].pdfPublicId, { resource_type: 'raw' }).catch(() => {});
+      }
       doc[section] = {
         content: textContent, pdfUrl: '', pdfPublicId: '',
         inputType: 'text', isConfigured: !!textContent,
@@ -115,12 +120,23 @@ const applySectionUpdate = async (doc, section, body, files) => {
 
 // ─── Services ─────────────────────────────────────────────────────────────────
 
+// GET all
 export const getSettingsService = async () => {
-  const doc = await Settings.findOne({ singleton: true }).populate('updatedBy', 'firstName lastName email');
+  const doc = await Settings.findOne({ singleton: true })
+    .populate('updatedBy', 'firstName lastName email');
   return doc || await Settings.create({ singleton: true });
 };
 
-export const saveSettingsService = async (adminId, body, files) => {
+// GET single section
+export const getSettingsSectionService = async (section) => {
+  assertValidSection(section);
+  const doc = await Settings.findOne({ singleton: true });
+  if (!doc) return SECTION_DEFAULTS[section];
+  return doc[section];
+};
+
+// PUT all — upsert entire settings doc
+export const upsertSettingsService = async (adminId, body, files) => {
   const doc = await getOrCreate();
 
   for (const section of VALID_SECTIONS) {
@@ -129,21 +145,13 @@ export const saveSettingsService = async (adminId, body, files) => {
 
   doc.updatedBy = adminId;
   await doc.save();
-  await auditLog(adminId, 'config_updated', 'all');
+  await auditLog(adminId, 'config_upserted', 'all');
 
   return doc.populate('updatedBy', 'firstName lastName email');
 };
 
-export const getSettingsSectionService = async (section) => {
-  assertValidSection(section);
-
-  const doc = await Settings.findOne({ singleton: true });
-  if (!doc) return SECTION_DEFAULTS[section];
-
-  return doc[section];
-};
-
-export const updateSettingsSectionService = async (adminId, section, body, files) => {
+// PUT single section — upsert one section
+export const upsertSettingsSectionService = async (adminId, section, body, files) => {
   assertValidSection(section);
 
   const doc = await getOrCreate();
@@ -151,11 +159,12 @@ export const updateSettingsSectionService = async (adminId, section, body, files
 
   doc.updatedBy = adminId;
   await doc.save();
-  await auditLog(adminId, 'config_updated', section);
+  await auditLog(adminId, 'config_upserted', section);
 
   return doc[section];
 };
 
+// DELETE single section — reset to defaults
 export const deleteSettingsSectionService = async (adminId, section) => {
   assertValidSection(section);
 
@@ -163,7 +172,7 @@ export const deleteSettingsSectionService = async (adminId, section) => {
 
   // Purge Cloudinary PDF if legal section
   if (LEGAL_SECTIONS.includes(section) && doc[section]?.pdfPublicId) {
-    await cloudinary.uploader.destroy(doc[section].pdfPublicId).catch(() => {});
+    await cloudinary.uploader.destroy(doc[section].pdfPublicId, { resource_type: 'raw' }).catch(() => {});
   }
 
   doc[section] = SECTION_DEFAULTS[section];
