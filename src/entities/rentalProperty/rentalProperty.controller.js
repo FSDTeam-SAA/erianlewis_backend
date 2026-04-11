@@ -74,7 +74,7 @@ export const getAllRentalPropertiesController = async (req, res) => {
     const {
       page, limit, search, date, island, status,
       type, listingType, minPrice, maxPrice, bedrooms,
-      bathrooms, petFriendly, amenities,
+      bathrooms, petFriendly, amenities, filterCurrency,
     } = req.query;
 
     const user = req.user; // set by optionalAuth — undefined if guest
@@ -89,7 +89,7 @@ export const getAllRentalPropertiesController = async (req, res) => {
     const data = await getAllRentalProperties({
       page, limit, search, date, userId, island, status,
       type, listingType, minPrice, maxPrice, bedrooms,
-      bathrooms, petFriendly, amenities,
+      bathrooms, petFriendly, amenities, filterCurrency,
     });
     generateResponse(res, 200, true, "Rental properties fetched successfully", data);
   } catch (error) {
@@ -198,6 +198,7 @@ export const getRentalPropertiesForMapController = async (req, res) => {
       listingType,
       minPrice,
       maxPrice,
+      filterCurrency,
       bedrooms,
       bathrooms,
       petFriendly,
@@ -221,6 +222,7 @@ export const getRentalPropertiesForMapController = async (req, res) => {
       listingType,
       minPrice,
       maxPrice,
+      filterCurrency,
       bedrooms,
       bathrooms,
       petFriendly,
