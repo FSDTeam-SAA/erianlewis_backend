@@ -6,6 +6,7 @@ import { createPaginationInfo } from "../../lib/pagination.js";
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
 import RoleType from "../../lib/types.js";
 import { createAuditLog } from "../auditLog/auditLog.helper.js";
+import { buildUsdPriceRange } from "../../lib/exchangeRates.js";
 
 const CLOUDINARY_FOLDER = "rental-properties";
 const PAID_ROLES = [RoleType.LANDLORD, RoleType.AGENT];
@@ -118,8 +119,8 @@ export const createRentalProperty = async (payload, files, userId) => {
   if (payload?.basicInformation?.monthlyRent === undefined)
     throw new Error("Monthly rent is required");
 
-  if (!payload?.basicInformation?.preferredCurrency)
-    throw new Error("Preferred currency is required");
+  payload.basicInformation.preferredCurrency =
+    payload.basicInformation.preferredCurrency || "USD";
 
   if (!payload?.address?.island)
     throw new Error("Island is required");
@@ -184,7 +185,7 @@ export const createRentalProperty = async (payload, files, userId) => {
 export const getAllRentalProperties = async ({
   page = 1, limit = 10, search, date, userId,
   island, status, type, listingType,
-  minPrice, maxPrice, bedrooms, bathrooms, petFriendly, amenities,
+  minPrice, maxPrice, filterCurrency, bedrooms, bathrooms, petFriendly, amenities,
 }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
@@ -201,10 +202,14 @@ export const getAllRentalProperties = async ({
   }
   if (listingType) filter.listingType       = listingType;
 
-  if (minPrice || maxPrice) {
-    filter["basicInformation.monthlyRent"] = {};
-    if (minPrice) filter["basicInformation.monthlyRent"].$gte = Number(minPrice);
-    if (maxPrice) filter["basicInformation.monthlyRent"].$lte = Number(maxPrice);
+  const priceUsdRange = await buildUsdPriceRange({
+    minPrice,
+    maxPrice,
+    filterCurrency,
+  });
+
+  if (priceUsdRange) {
+    filter["basicInformation.priceUsd"] = priceUsdRange;
   }
 
   if (bedrooms) {
@@ -435,6 +440,7 @@ export const getRentalPropertiesForMap = async ({
   listingType,
   minPrice,
   maxPrice,
+  filterCurrency,
   bedrooms,
   bathrooms,
   petFriendly,
@@ -455,12 +461,14 @@ export const getRentalPropertiesForMap = async ({
 
   if (listingType) filter.listingType = listingType;
 
-  if (minPrice || maxPrice) {
-    filter["basicInformation.monthlyRent"] = {};
-    if (minPrice)
-      filter["basicInformation.monthlyRent"].$gte = Number(minPrice);
-    if (maxPrice)
-      filter["basicInformation.monthlyRent"].$lte = Number(maxPrice);
+  const priceUsdRange = await buildUsdPriceRange({
+    minPrice,
+    maxPrice,
+    filterCurrency,
+  });
+
+  if (priceUsdRange) {
+    filter["basicInformation.priceUsd"] = priceUsdRange;
   }
 
   if (bedrooms) {

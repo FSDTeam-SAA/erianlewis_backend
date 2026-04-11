@@ -1,8 +1,7 @@
 import mongoose from "mongoose";
+import { convertToUsd, getUsdRates } from "../../lib/exchangeRates.js";
 
 const { Schema } = mongoose;
-
-export const CURRENCY_ENUM = ["AED", "AFN", "ALL", "AMD", "USD", "EUR", "GBP"];
 
 /** 1) Basic Information */
 const BasicInformationSchema = new Schema(
@@ -13,11 +12,11 @@ const BasicInformationSchema = new Schema(
     monthlyRent: { type: Number, required: true, min: 0 },
     preferredCurrency: {
       type: String,
-      required: true,
+      default: "USD",
       trim: true,
       uppercase: true,
-      enum: CURRENCY_ENUM,
     },
+    priceUsd: { type: Number, min: 0, default: 0 },
   },
   { _id: false }
 );
@@ -203,6 +202,31 @@ const RentalPropertySchema = new Schema(
 
 // 2dsphere index for geo queries on location.geo
 RentalPropertySchema.index({ "location.geo": "2dsphere" });
+RentalPropertySchema.index({ "basicInformation.priceUsd": 1 });
+
+RentalPropertySchema.pre("save", async function setPriceUsd(next) {
+  if (
+    !this.isModified("basicInformation.monthlyRent") &&
+    !this.isModified("basicInformation.preferredCurrency")
+  ) {
+    return next();
+  }
+
+  try {
+    const rates = await getUsdRates();
+    const priceUsd = convertToUsd(
+      this.basicInformation?.monthlyRent,
+      this.basicInformation?.preferredCurrency || "USD",
+      rates,
+    );
+
+    if (priceUsd !== null) {
+      this.basicInformation.priceUsd = priceUsd;
+    }
+  } catch (_) {}
+
+  return next();
+});
 
 const RentalProperty =
   mongoose.models.RentalProperty ||
