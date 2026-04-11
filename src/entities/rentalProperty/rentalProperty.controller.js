@@ -18,7 +18,7 @@ const parseBodyIfNeeded = (body) => {
 
   const maybeJsonFields = [
     "basicInformation", "address", "location", "propertyDetails",
-    "rentalTerms", "amenities", "propertyFeatures",
+    "rentalTerms", "amenities", "financials", "propertyFeatures",
     "utilitiesInfrastructure", "unitDetails",
   ];
 
