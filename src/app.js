@@ -18,6 +18,7 @@ import { globalLimiter } from './lib/limit.js';
 import appRouter from './core/app/appRouter.js';
 import bodyParser from 'body-parser';
 import {  stripeWebhook } from './entities/subscription/webhook.controller.js';
+import { applyPendingSubscriptionChanges } from './lib/Subscriptionexpiry.js';
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -64,6 +65,8 @@ app.use(notFound);
 app.use(errorHandler);
 
 logger.info('Middleware stack initialized');
+
+applyPendingSubscriptionChanges();
 
 export  { app }; 
 

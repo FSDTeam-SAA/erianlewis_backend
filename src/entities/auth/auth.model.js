@@ -2,7 +2,12 @@ import RoleType from '../../lib/types.js';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
-import { accessTokenExpires, accessTokenSecrete, refreshTokenExpires, refreshTokenSecrete } from '../../core/config/config.js';
+import {
+  accessTokenExpires,
+  accessTokenSecrete,
+  refreshTokenExpires,
+  refreshTokenSecrete,
+} from '../../core/config/config.js';
 
 
 const AddressSchema = new mongoose.Schema({
@@ -10,7 +15,7 @@ const AddressSchema = new mongoose.Schema({
   cityState:  { type: String, default: '' },
   roadArea:   { type: String, default: '' },
   postalCode: { type: String, default: '' },
-  taxId:      { type: String, default: '' }
+  taxId:      { type: String, default: '' },
 }, { _id: false });
 
 
@@ -42,7 +47,7 @@ const UserSchema = new mongoose.Schema(
     gender: {
       type: String,
       enum: ['male', 'female', 'other'],
-      default: 'male'
+      default: 'male',
     },
 
     role: {
@@ -52,9 +57,9 @@ const UserSchema = new mongoose.Schema(
     },
 
     // LANDLORD / AGENT only
-    entityType:  { type: String, enum: ['individual', 'business', null], default: null },
-    individual:  { type: IndividualSchema, default: null },
-    business:    { type: BusinessSchema,   default: null },
+    entityType: { type: String, enum: ['individual', 'business', null], default: null },
+    individual: { type: IndividualSchema, default: null },
+    business:   { type: BusinessSchema,   default: null },
 
     // pending_payment = registered, stripe not yet completed
     // active          = stripe payment confirmed, can login
@@ -65,8 +70,14 @@ const UserSchema = new mongoose.Schema(
       default: null,
     },
 
-    stripeSessionId: { type: String, default: null },
+    stripeSessionId:   { type: String, default: null },
 
+    // Stored temporarily when cron creates a checkout for a paid downgrade.
+    // Frontend reads this to show "Complete your plan downgrade — pay now" banner.
+    // Cleared once the user pays (webhook) or cancels.
+    stripeCheckoutUrl: { type: String, default: null },
+
+    // ── Active subscription ────────────────────────────────────────────────────
     subscription: {
       planId:    { type: mongoose.Schema.Types.ObjectId, ref: 'Plan', default: null },
       startDate: { type: Date, default: null },
@@ -75,6 +86,16 @@ const UserSchema = new mongoose.Schema(
 
     hasActiveSubscription:  { type: Boolean, default: false },
     subscriptionExpireDate: { type: Date,    default: null },
+
+    // ── Pending subscription change (downgrade / cancel) ──────────────────────
+    // Applied automatically by cron when current subscription expires.
+    pendingPlan: {
+      // "downgrade" = switch to a cheaper plan at expiry
+      // "cancel"    = do NOT renew; set hasActiveSubscription = false at expiry
+      action:    { type: String, enum: ['downgrade', 'cancel', null], default: null },
+      planId:    { type: mongoose.Schema.Types.ObjectId, ref: 'Plan', default: null },
+      createdAt: { type: Date, default: null },
+    },
 
     bio:     { type: String, default: '' },
     address: { type: AddressSchema, default: () => ({}) },
