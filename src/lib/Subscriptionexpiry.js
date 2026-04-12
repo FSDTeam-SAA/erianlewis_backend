@@ -84,7 +84,7 @@ export const applyPendingSubscriptionChanges = async () => {
  
   for (const user of expiredUsers) {
     try {
-      const { action, planId } = User.pendingPlan || {};
+      const { action, planId } = user.pendingPlan || {};
  
       // ── CASE 1: Cancel ──────────────────────────────────────────────────────
       if (action === 'cancel') {
