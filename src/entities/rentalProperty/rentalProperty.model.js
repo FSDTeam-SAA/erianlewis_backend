@@ -78,6 +78,12 @@ const PropertyDetailsSchema = new Schema(
     totalBuildingSizeSqFt:  { type: Number, min: 0, default: 0 },
     numberOfFloors:         { type: Number, min: 0, default: 0 },
     numberOfUnitsSuites:    { type: Number, min: 0, default: 0 },
+
+    // Land
+    landType:      { type: String, trim: true },
+    totalLandSize: { type: Number, min: 0, default: 0 },
+    landSizeUnit:  { type: String, trim: true },
+    topography:    { type: String, trim: true },
   },
   { _id: false }
 );
@@ -112,6 +118,16 @@ const AmenitiesSchema = new Schema(
   { _id: false }
 );
 
+/** 5.0) Financials */
+const FinancialsSchema = new Schema(
+  {
+    occupancyStatus:   { type: String, trim: true },
+    rentalIncome:      { type: Number, min: 0, default: 0 },
+    operatingExpenses: { type: Number, min: 0, default: 0 },
+  },
+  { _id: false }
+);
+
 /** 5.1) Property Features */
 const PropertyFeaturesSchema = new Schema(
   {
@@ -130,6 +146,8 @@ const UtilitiesInfrastructureSchema = new Schema(
   {
     electricityAvailability: { type: Boolean, default: false },
     waterAvailability:       { type: Boolean, default: false },
+    roadAccess:              { type: Boolean, default: false },
+    sewerAvailable:          { type: Boolean, default: false },
     sewerOrSeptic:           { type: Boolean, default: false },
     internetAvailability:    { type: Boolean, default: false },
     backupPower:             { type: Boolean, default: false },
@@ -165,6 +183,7 @@ const RentalPropertySchema = new Schema(
     propertyDetails:         { type: PropertyDetailsSchema,         default: {}   },
     rentalTerms:             { type: RentalTermsSchema,             default: {}   },
     amenities:               { type: AmenitiesSchema,               default: {}   },
+    financials:              { type: FinancialsSchema,              default: {}   },
     propertyFeatures:        { type: PropertyFeaturesSchema,        default: {}   },
     utilitiesInfrastructure: { type: UtilitiesInfrastructureSchema, default: {}   },
     propertyTaxAnnual:       { type: Number, min: 0, default: 0 },
