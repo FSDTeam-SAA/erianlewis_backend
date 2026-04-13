@@ -37,6 +37,17 @@ const assertActiveSubscription = (user) => {
   }
 };
 
+const getSubscriptionEffectiveDate = (user) =>
+  user.subscriptionExpireDate || user.subscription?.endDate || new Date();
+
+const clearActiveSubscription = (user) => {
+  user.hasActiveSubscription  = false;
+  user.subscription           = { planId: null, startDate: null, endDate: null };
+  user.subscriptionExpireDate = null;
+  user.pendingPlan            = { action: null, planId: null, createdAt: null };
+  user.stripeCheckoutUrl      = null;
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. UPGRADE  (takes effect immediately — user pays now for the new plan)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -135,6 +146,8 @@ export const downgradeSubscriptionService = async (userId, newPlanId) => {
     );
   }
 
+  const effectiveDate = getSubscriptionEffectiveDate(user);
+
   // Schedule the downgrade — do NOT touch the active subscription yet
   user.pendingPlan = {
     action:    'downgrade',
@@ -146,7 +159,7 @@ export const downgradeSubscriptionService = async (userId, newPlanId) => {
 
   return {
     message:       'Downgrade scheduled',
-    effectiveDate: user.subscriptionExpireDate,
+    effectiveDate,
     newPlan: {
       id:    newPlan._id,
       name:  newPlan.title || newPlan.name,
@@ -176,6 +189,18 @@ export const cancelSubscriptionService = async (userId) => {
     throw new Error('Cancellation is already scheduled for this subscription');
   }
 
+  const effectiveDate = getSubscriptionEffectiveDate(user);
+
+  if (!user.subscriptionExpireDate && !user.subscription?.endDate) {
+    clearActiveSubscription(user);
+    await user.save({ validateBeforeSave: false });
+
+    return {
+      message:       'Subscription cancelled',
+      effectiveDate,
+    };
+  }
+
   user.pendingPlan = {
     action:    'cancel',
     planId:    null,
@@ -186,7 +211,7 @@ export const cancelSubscriptionService = async (userId) => {
 
   return {
     message:       'Subscription cancellation scheduled',
-    effectiveDate: user.subscriptionExpireDate,
+    effectiveDate,
   };
 };
 
