@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import RentalProperty from "./rentalProperty.model.js";
 import User from "../auth/auth.model.js";
 import Category from "../category/category.model.js";
+import Island from "../island/island.model.js";
 import { createPaginationInfo } from "../../lib/pagination.js";
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
 import RoleType from "../../lib/types.js";
@@ -11,13 +12,22 @@ import { buildUsdPriceRange } from "../../lib/exchangeRates.js";
 const CLOUDINARY_FOLDER = "rental-properties";
 const PAID_ROLES = [RoleType.LANDLORD, RoleType.AGENT];
 
-const buildSearchFilter = (search, date) => {
+const buildSearchFilter = async (search, date) => {
   const filter = {};
 
   if (search) {
+    const matchingIslands = await Island.find({
+      name: { $regex: search, $options: "i" },
+    }).select("_id");
+
     filter.$or = [
       { "basicInformation.propertyTitle": { $regex: search, $options: "i" } },
       { "address.cityTown":               { $regex: search, $options: "i" } },
+      { "address.streetNumber":           { $regex: search, $options: "i" } },
+      { "location.address":               { $regex: search, $options: "i" } },
+      ...(matchingIslands.length
+        ? [{ "address.island": { $in: matchingIslands.map(island => island._id) } }]
+        : []),
     ];
   }
 
@@ -190,7 +200,7 @@ export const getAllRentalProperties = async ({
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
-  const filter = buildSearchFilter(search, date);
+  const filter = await buildSearchFilter(search, date);
 
   if (userId)      filter.createdBy         = userId;
   if (island)      filter["address.island"] = island;
@@ -339,7 +349,7 @@ export const adminGetAllListingsService = async ({
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
-  const filter = buildSearchFilter(search, date);
+  const filter = await buildSearchFilter(search, date);
 
   if (island)      filter["address.island"] = island;
   if (status)      filter.status            = status;
@@ -446,7 +456,7 @@ export const getRentalPropertiesForMap = async ({
   petFriendly,
   amenities,
 }) => {
-  const filter = buildSearchFilter(search, date);
+  const filter = await buildSearchFilter(search, date);
 
   /** ✅ Filters */
   if (userId) filter.createdBy = userId;

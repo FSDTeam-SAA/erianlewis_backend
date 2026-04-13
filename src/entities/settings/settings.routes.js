@@ -17,6 +17,16 @@ const pdfUpload = multerUpload([
   { name: 'licensingInformationPdf', maxCount: 1 },
 ]);
 
+const getPublicLegalSection = (section) => (req, res, next) => {
+  req.params.section = section;
+  return getSettingsSection(req, res, next);
+};
+
+// ─── Public legal documents ───────────────────────────────────────────────────
+router.get('/termsOfService',       getPublicLegalSection('termsOfService'));
+router.get('/privacyPolicy',        getPublicLegalSection('privacyPolicy'));
+router.get('/licensingInformation', getPublicLegalSection('licensingInformation'));
+
 // ─── Full document ─────────────────────────────────────────────────────────────
 router.get('/', verifyToken, adminMiddleware, getSettings);
 router.put('/', verifyToken, adminMiddleware, pdfUpload, upsertSettings);
