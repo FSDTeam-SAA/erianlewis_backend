@@ -213,9 +213,9 @@ export const applyPendingSubscriptionChanges = async () => {
 // '0 * * * *'    → every hour (production)
 // '*/15 * * * *' → every 15 minutes (dev / testing)
  
-cron.schedule('*/2 * * * *', async () => {
+cron.schedule('*/30 * * * *', async () => {
   console.log('[SubscriptionCron] Running expiry check…');
   await applyPendingSubscriptionChanges();
 });
  
-console.log('[SubscriptionCron] Scheduled — runs every 2 minutes.');
+console.log('[SubscriptionCron] Scheduled — runs every 30 minutes.');
