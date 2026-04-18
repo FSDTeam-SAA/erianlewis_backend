@@ -2,15 +2,14 @@ name: Deploy Server
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-
+    
     steps:
       - uses: actions/checkout@v4
-
       - name: Deploy Server
         uses: appleboy/ssh-action@v1
         with:
@@ -18,8 +17,11 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           script: |
+            set -e
+            source ~/.bashrc
             cd /var/www/api
-            git pull origin main
+            git fetch origin main
+            git reset --hard origin/main
             npm install
             npm run build
-            pm2 restart api || pm2 start dist/app.js --name api
+            pm2 restart api || pm2 start index.js --name api 
