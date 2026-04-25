@@ -139,6 +139,7 @@ export const changePassword = async (req, res, next) => {
     return generateResponse(res, 200, true, 'Password changed successfully', null);
   } catch (error) {
     if (error.message === 'Invalid old password') return generateResponse(res, 400, false, error.message, null);
+    if (error.message === 'New password must be different from old password') return generateResponse(res, 400, false, error.message, null);
     next(error);
   }
 };

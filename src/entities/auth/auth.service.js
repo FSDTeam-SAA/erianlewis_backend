@@ -515,6 +515,9 @@ export const changePasswordService = async ({ userId, oldPassword, newPassword }
   const isMatch = await bcrypt.compare(oldPassword, user.password);
   if (!isMatch) throw new Error('Invalid old password');
 
-  user.password = await bcrypt.hash(newPassword, 10);
+  const isSame = await bcrypt.compare(newPassword, user.password);
+  if (isSame) throw new Error('New password must be different from old password');
+
+  user.password = newPassword;
   await user.save({ validateBeforeSave: false });
 };
