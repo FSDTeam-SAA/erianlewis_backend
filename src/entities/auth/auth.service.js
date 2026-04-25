@@ -2,6 +2,7 @@ import User from './auth.model.js';
 import Plan from '../plan/plan.model.js';
 import Stripe from 'stripe';
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcrypt';
 import { refreshTokenSecrete, emailExpires, stripeSecretKey, clientUrl } from '../../core/config/config.js';
 import sendEmail from '../../lib/sendEmail.js';
 import verificationCodeTemplate from '../../lib/emailTemplates.js';
@@ -508,12 +509,12 @@ export const changePasswordService = async ({ userId, oldPassword, newPassword }
     throw new Error('User id, old password and new password are required');
   }
 
-  const user = await User.findById(userId);
+  const user = await User.findById(userId).select('+password');
   if (!user) throw new Error('User not found');
 
-  const isMatch = await user.comparePassword(userId, oldPassword);
+  const isMatch = await bcrypt.compare(oldPassword, user.password);
   if (!isMatch) throw new Error('Invalid old password');
 
-  user.password = newPassword;
-  await user.save();
+  user.password = await bcrypt.hash(newPassword, 10);
+  await user.save({ validateBeforeSave: false });
 };

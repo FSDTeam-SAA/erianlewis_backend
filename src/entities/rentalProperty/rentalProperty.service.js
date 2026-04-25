@@ -204,7 +204,8 @@ export const getAllRentalProperties = async ({
 
   if (userId)      filter.createdBy         = userId;
   if (island)      filter["address.island"] = island;
-  if (status)      filter.status            = status;
+  // owners can see all their own listings; public only sees active
+  if (!userId)     filter.status            = "active";
   if (type) {
     const categoryId = await tryResolveCategoryId(type);
     if (!categoryId) return { properties: [], paginationInfo: createPaginationInfo(numericPage, numericLimit, 0) };
@@ -258,7 +259,7 @@ export const getAllRentalProperties = async ({
 /**
  * Get single property by ID — increments view count
  */
-export const getRentalPropertyById = async (id) => {
+export const getRentalPropertyById = async (id, userId = null) => {
   const property = await RentalProperty.findByIdAndUpdate(
     id,
     { $inc: { views: 1 } },
@@ -269,15 +270,22 @@ export const getRentalPropertyById = async (id) => {
     .populate("createdBy", "firstName lastName email role phone");
 
   if (!property) throw new Error("Rental property not found");
+
+  // block public/other users from seeing disabled listings; owner can still see their own
+  if (property.status === "disabled") {
+    const isOwner = userId && property.createdBy._id.toString() === userId.toString();
+    if (!isOwner) throw new Error("Rental property not found");
+  }
+
   return property;
 };
 
 
-export const updateRentalProperty = async ({ id, payload, files, replacePhotos = false, userId }) => {
+export const updateRentalProperty = async ({ id, payload, files, replacePhotos = false, userId, userRole }) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
 
-  if (userId && property.createdBy.toString() !== userId.toString()) {
+  if (userRole !== "ADMIN" && userId && property.createdBy.toString() !== userId.toString()) {
     throw new Error("You are not authorized to update this property");
   }
 
@@ -461,7 +469,8 @@ export const getRentalPropertiesForMap = async ({
   /** ✅ Filters */
   if (userId) filter.createdBy = userId;
   if (island) filter["address.island"] = island;
-  if (status) filter.status = status;
+  // owners can see all their own listings; public only sees active
+  if (!userId) filter.status = "active";
 
   if (type) {
     const categoryId = await tryResolveCategoryId(type);
