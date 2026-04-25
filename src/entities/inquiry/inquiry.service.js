@@ -104,13 +104,14 @@ export const getLandlordInquiryByIdService = async (landlordId, inquiryId) => {
   return inquiry;
 };
 
-export const replyToInquiryService = async (landlordId, inquiryId, message) => {
+export const replyToInquiryService = async (landlordId, inquiryId, message, isAdmin = false) => {
   if (!message) throw new Error('Reply message is required');
 
-  const inquiry = await Inquiry.findOne({
-    _id: inquiryId,
-    landlord: landlordId
-  })
+  const query = isAdmin
+    ? { _id: inquiryId }
+    : { _id: inquiryId, landlord: landlordId };
+
+  const inquiry = await Inquiry.findOne(query)
     .populate('property', 'basicInformation.propertyTitle')
     .populate('landlord', 'firstName lastName');
 

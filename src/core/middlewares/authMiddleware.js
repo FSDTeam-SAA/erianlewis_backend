@@ -16,6 +16,11 @@ export const verifyToken = async (req, res, next) => {
     if (!user) {
       return generateResponse(res, 401, false, 'User not found', null); 
     }
+
+    if (user.accountStatus === 'suspended') {
+      return generateResponse(res, 403, false, 'Your account has been suspended. Please contact support.', null);
+    }
+
     req.user = user;
     next();
   } 

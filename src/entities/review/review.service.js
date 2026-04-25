@@ -113,13 +113,20 @@ export const deleteReviewService = async (userId, reviewId) => {
 /**
  * Admin — get ALL reviews with full user + property info
  */
-export const adminGetAllReviewsService = async ({ page = 1, limit = 10, status, propertyId }) => {
+export const adminGetAllReviewsService = async ({ page = 1, limit = 10, status, propertyId, island }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = {};
   if (status)     filter.status   = status;
   if (propertyId) filter.property = propertyId;
+
+  // island filter — find all properties on that island first, then filter reviews
+  if (island) {
+    const properties = await RentalProperty.find({ 'address.island': island }).select('_id');
+    const propertyIds = properties.map(p => p._id);
+    filter.property = { $in: propertyIds };
+  }
 
   const total = await Review.countDocuments(filter);
 

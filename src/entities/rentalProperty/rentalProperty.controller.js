@@ -100,7 +100,7 @@ export const getAllRentalPropertiesController = async (req, res) => {
 
 export const getRentalPropertyByIdController = async (req, res) => {
   try {
-    const property = await getRentalPropertyById(req.params.id);
+    const property = await getRentalPropertyById(req.params.id, req.user?._id);
     generateResponse(res, 200, true, "Rental property fetched successfully", property);
   } catch (error) {
     const status = error.message.includes("not found") ? 404 : 500;
@@ -115,8 +115,9 @@ export const updateRentalPropertyController = async (req, res) => {
     const replacePhotos = String(req.query.replacePhotos || "false") === "true";
     const payload       = parseBodyIfNeeded(req.body);
     const userId        = req.user._id;
+    const userRole      = req.user.role;
 
-    const property = await updateRentalProperty({ id, payload, files: req.files || [], replacePhotos, userId });
+    const property = await updateRentalProperty({ id, payload, files: req.files || [], replacePhotos, userId, userRole });
     generateResponse(res, 200, true, "Rental property updated successfully", property);
   } catch (error) {
     const status = error.message.includes("not found")     ? 404

@@ -64,8 +64,8 @@ export const deleteReview = async (req, res, next) => {
 // Admin
 export const adminGetAllReviews = async (req, res, next) => {
   try {
-    const { page, limit, status, propertyId } = req.query;
-    const data = await adminGetAllReviewsService({ page, limit, status, propertyId });
+    const { page, limit, status, propertyId, island } = req.query;
+    const data = await adminGetAllReviewsService({ page, limit, status, propertyId, island });
     return generateResponse(res, 200, true, 'Reviews fetched', data);
   } catch (error) { next(error); }
 };

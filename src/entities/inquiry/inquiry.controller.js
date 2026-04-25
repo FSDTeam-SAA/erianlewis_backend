@@ -57,7 +57,8 @@ export const getLandlordInquiryById = async (req, res, next) => {
 export const replyToInquiry = async (req, res, next) => {
   try {
     const { message } = req.body;
-    const data = await replyToInquiryService(req.user._id, req.params.id, message);
+    const isAdmin = req.user.role === 'ADMIN';
+    const data = await replyToInquiryService(req.user._id, req.params.id, message, isAdmin);
     return generateResponse(res, 200, true, 'Reply sent successfully', data);
   } catch (error) {
     if (error.message === 'Reply message is required') return generateResponse(res, 400, false, error.message, null);
