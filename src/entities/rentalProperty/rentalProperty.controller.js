@@ -89,10 +89,12 @@ export const getAllRentalPropertiesController = async (req, res) => {
         ? user._id
         : undefined;
 
+    const userRole = user?.role;
+
     const data = await getAllRentalProperties({
       page, limit, search, date, userId, island, status,
       type, listingType, minPrice, maxPrice, bedrooms,
-      bathrooms, petFriendly, amenities, filterCurrency,
+      bathrooms, petFriendly, amenities, filterCurrency, userRole,
     });
     generateResponse(res, 200, true, "Rental properties fetched successfully, CI/CD", data);
   } catch (error) {
