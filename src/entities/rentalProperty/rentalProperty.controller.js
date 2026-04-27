@@ -10,6 +10,9 @@ import {
   disableListingService,
   enableListingService,
   adminDeleteListingService,
+  bulkDisableListingsService,
+  bulkEnableListingsService,
+  bulkDeleteListingsService,
   getRentalPropertiesForMap,
 } from "./rentalProperty.service.js";
 
@@ -234,5 +237,39 @@ export const getRentalPropertiesForMapController = async (req, res) => {
   } catch (error) {
     console.error("Map Fetch Error:", error);
     generateResponse(res, 500, false, "Failed to fetch map pins", null);
+  }
+};
+
+
+export const bulkDisableListingsController = async (req, res, next) => {
+  try {
+    const { ids } = req.body;
+    const data = await bulkDisableListingsService(ids, req.user._id, req.user.email);
+    generateResponse(res, 200, true, `${data.modifiedCount} listing(s) disabled successfully`, data);
+  } catch (error) {
+    const status = error.message === 'No listing IDs provided' ? 400 : 500;
+    generateResponse(res, status, false, error.message, null);
+  }
+};
+
+export const bulkEnableListingsController = async (req, res, next) => {
+  try {
+    const { ids } = req.body;
+    const data = await bulkEnableListingsService(ids, req.user._id, req.user.email);
+    generateResponse(res, 200, true, `${data.modifiedCount} listing(s) enabled successfully`, data);
+  } catch (error) {
+    const status = error.message === 'No listing IDs provided' ? 400 : 500;
+    generateResponse(res, status, false, error.message, null);
+  }
+};
+
+export const bulkDeleteListingsController = async (req, res, next) => {
+  try {
+    const { ids } = req.body;
+    const data = await bulkDeleteListingsService(ids, req.user._id, req.user.email);
+    generateResponse(res, 200, true, `${data.deletedCount} listing(s) deleted successfully`, data);
+  } catch (error) {
+    const status = error.message === 'No listing IDs provided' ? 400 : 500;
+    generateResponse(res, status, false, error.message, null);
   }
 };

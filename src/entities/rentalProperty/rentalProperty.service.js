@@ -560,3 +560,57 @@ export const getRentalPropertiesForMap = async ({
     }),
   };
 };
+
+
+/**
+ * Admin — bulk disable listings
+ */
+export const bulkDisableListingsService = async (ids, adminId, adminEmail) => {
+  if (!ids?.length) throw new Error('No listing IDs provided');
+  const result = await RentalProperty.updateMany(
+    { _id: { $in: ids }, status: { $ne: 'disabled' } },
+    { $set: { status: 'disabled' } }
+  );
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'listing_disabled',
+    entity:  { type: 'property', id: ids.join(','), label: `Bulk disable (${ids.length} listings)` },
+    details: { count: result.modifiedCount },
+  });
+  return { modifiedCount: result.modifiedCount };
+};
+
+
+/**
+ * Admin — bulk enable listings
+ */
+export const bulkEnableListingsService = async (ids, adminId, adminEmail) => {
+  if (!ids?.length) throw new Error('No listing IDs provided');
+  const result = await RentalProperty.updateMany(
+    { _id: { $in: ids }, status: { $ne: 'active' } },
+    { $set: { status: 'active' } }
+  );
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'listing_enabled',
+    entity:  { type: 'property', id: ids.join(','), label: `Bulk enable (${ids.length} listings)` },
+    details: { count: result.modifiedCount },
+  });
+  return { modifiedCount: result.modifiedCount };
+};
+
+
+/**
+ * Admin — bulk delete listings
+ */
+export const bulkDeleteListingsService = async (ids, adminId, adminEmail) => {
+  if (!ids?.length) throw new Error('No listing IDs provided');
+  const result = await RentalProperty.deleteMany({ _id: { $in: ids } });
+  await createAuditLog({
+    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
+    action:  'listing_deleted',
+    entity:  { type: 'property', id: ids.join(','), label: `Bulk delete (${ids.length} listings)` },
+    details: { count: result.deletedCount },
+  });
+  return { deletedCount: result.deletedCount };
+};
