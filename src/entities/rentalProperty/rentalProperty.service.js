@@ -196,16 +196,26 @@ export const getAllRentalProperties = async ({
   page = 1, limit = 10, search, date, userId,
   island, status, type, listingType,
   minPrice, maxPrice, filterCurrency, bedrooms, bathrooms, petFriendly, amenities,
+  userRole,
 }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = await buildSearchFilter(search, date);
 
-  if (userId)      filter.createdBy         = userId;
-  if (island)      filter["address.island"] = island;
-  // owners can see all their own listings; public only sees active
-  if (!userId)     filter.status            = "active";
+  if (island) filter["address.island"] = island;
+
+  if (userRole === "ADMIN") {
+    // admin sees all statuses by default; can filter by status
+    if (status) filter.status = status;
+  } else if (userId) {
+    // landlord/agent sees all their own listings; can filter by status
+    filter.createdBy = userId;
+    if (status) filter.status = status;
+  } else {
+    // public/user sees only active
+    filter.status = "active";
+  }
   if (type) {
     const categoryId = await tryResolveCategoryId(type);
     if (!categoryId) return { properties: [], paginationInfo: createPaginationInfo(numericPage, numericLimit, 0) };
