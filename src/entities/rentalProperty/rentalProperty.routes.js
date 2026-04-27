@@ -21,12 +21,12 @@ const router = express.Router();
 
 // Admin — listings table with filters
 router.get   ("/admin/all",         verifyToken, adminMiddleware, adminGetAllListingsController);
-router.put   ("/admin/:id/disable",    verifyToken, adminMiddleware, disableListingController);
-router.put   ("/admin/:id/enable",     verifyToken, adminMiddleware, enableListingController);
-router.delete("/admin/:id",            verifyToken, adminMiddleware, adminDeleteListingController);
 router.put   ("/admin/bulk/disable",   verifyToken, adminMiddleware, bulkDisableListingsController);
 router.put   ("/admin/bulk/enable",    verifyToken, adminMiddleware, bulkEnableListingsController);
 router.delete("/admin/bulk/delete",    verifyToken, adminMiddleware, bulkDeleteListingsController);
+router.put   ("/admin/:id/disable",    verifyToken, adminMiddleware, disableListingController);
+router.put   ("/admin/:id/enable",     verifyToken, adminMiddleware, enableListingController);
+router.delete("/admin/:id",            verifyToken, adminMiddleware, adminDeleteListingController);
 
 // Public — optionalAuth for role-based filtering (guest/user=all, landlord/agent=own only)
 router.get("/",    optionalAuth, getAllRentalPropertiesController);
