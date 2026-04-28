@@ -9,6 +9,9 @@ import {
   adminGetAllReviewsService,
   toggleReviewStatusService,
   adminDeleteReviewService,
+  bulkDeleteReviewsService,
+  bulkHideReviewsService,
+  bulkUnhideReviewsService,
 } from './review.service.js';
 
 
@@ -109,5 +112,39 @@ export const getSingleReview = async (req, res, next) => {
   } catch (error) {
     if (error.message === 'Review not found') return generateResponse(res, 404, false, error.message, null);
     next(error);
+  }
+};
+
+
+export const bulkDeleteReviews = async (req, res, next) => {
+  try {
+    const { ids } = req.body;
+    const data = await bulkDeleteReviewsService(ids);
+    return generateResponse(res, 200, true, `${data.deletedCount} review(s) deleted successfully`, data);
+  } catch (error) {
+    const status = error.message === 'No review IDs provided' ? 400 : 500;
+    generateResponse(res, status, false, error.message, null);
+  }
+};
+
+export const bulkHideReviews = async (req, res, next) => {
+  try {
+    const { ids } = req.body;
+    const data = await bulkHideReviewsService(ids);
+    return generateResponse(res, 200, true, `${data.modifiedCount} review(s) hidden successfully`, data);
+  } catch (error) {
+    const status = error.message === 'No review IDs provided' ? 400 : 500;
+    generateResponse(res, status, false, error.message, null);
+  }
+};
+
+export const bulkUnhideReviews = async (req, res, next) => {
+  try {
+    const { ids } = req.body;
+    const data = await bulkUnhideReviewsService(ids);
+    return generateResponse(res, 200, true, `${data.modifiedCount} review(s) unhidden successfully`, data);
+  } catch (error) {
+    const status = error.message === 'No review IDs provided' ? 400 : 500;
+    generateResponse(res, status, false, error.message, null);
   }
 };

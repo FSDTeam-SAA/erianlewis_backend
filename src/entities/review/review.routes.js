@@ -10,6 +10,9 @@ import {
   adminGetAllReviews,
   toggleReviewStatus,
   adminDeleteReview,
+  bulkDeleteReviews,
+  bulkHideReviews,
+  bulkUnhideReviews,
 } from './review.controller.js';
 
 const router = express.Router();
@@ -20,16 +23,23 @@ router.get('/property/:propertyId', getPropertyReviews);
 // User
 router.post('/', verifyToken, createReview);
 router.get ('/my', verifyToken, getMyReviews);
-// Admin list (placed before /:id to avoid "all" being treated as an id)
+
+// Admin list
 router.get ('/all', verifyToken, adminMiddleware, adminGetAllReviews);
-// Admin toggle (placed before /:id to avoid clash)
-router.put ('/:id/toggle', verifyToken, adminMiddleware, toggleReviewStatus);
-router.put   ('/:id/toggle', verifyToken, adminMiddleware, toggleReviewStatus); // PUT alias
+
+// Admin bulk (before /:id)
+router.delete('/bulk/delete', verifyToken, adminMiddleware, bulkDeleteReviews);
+router.put   ('/bulk/hide',   verifyToken, adminMiddleware, bulkHideReviews);
+router.put   ('/bulk/unhide', verifyToken, adminMiddleware, bulkUnhideReviews);
+
+// Admin single toggle
+router.patch ('/:id/toggle', verifyToken, adminMiddleware, toggleReviewStatus);
+router.put   ('/:id/toggle', verifyToken, adminMiddleware, toggleReviewStatus);
 router.get ('/:id', verifyToken, getSingleReview);
 router.put ('/:id', verifyToken, updateReview);
 router.delete('/:id', verifyToken, deleteReview);
 
-// Admin
-router.delete('/admin/:id',        verifyToken, adminMiddleware, adminDeleteReview);
+// Admin single delete
+router.delete('/admin/:id', verifyToken, adminMiddleware, adminDeleteReview);
 
 export default router;

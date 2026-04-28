@@ -179,3 +179,31 @@ export const adminDeleteReviewService = async (reviewId, adminId, adminEmail) =>
 
   return true;
 };
+
+
+// Admin — bulk delete reviews
+export const bulkDeleteReviewsService = async (ids) => {
+  if (!ids?.length) throw new Error('No review IDs provided');
+  const result = await Review.deleteMany({ _id: { $in: ids } });
+  return { deletedCount: result.deletedCount };
+};
+
+// Admin — bulk hide reviews (set status to hidden)
+export const bulkHideReviewsService = async (ids) => {
+  if (!ids?.length) throw new Error('No review IDs provided');
+  const result = await Review.updateMany(
+    { _id: { $in: ids } },
+    { $set: { status: 'hidden' } }
+  );
+  return { modifiedCount: result.modifiedCount };
+};
+
+// Admin — bulk unhide reviews (set status to visible)
+export const bulkUnhideReviewsService = async (ids) => {
+  if (!ids?.length) throw new Error('No review IDs provided');
+  const result = await Review.updateMany(
+    { _id: { $in: ids } },
+    { $set: { status: 'visible' } }
+  );
+  return { modifiedCount: result.modifiedCount };
+};
