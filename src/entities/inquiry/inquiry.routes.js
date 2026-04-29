@@ -21,7 +21,7 @@ router.post('/', createInquiry);
 // Landlord / Agent — manage their inquiries
 router.get ('/',         verifyToken, landlordOrAgentMiddleware, getLandlordInquiries);
 router.get ('/:id',      verifyToken, landlordOrAgentMiddleware, getLandlordInquiryById);
-router.post('/:id/reply', verifyToken, landlordOrAgentMiddleware, replyToInquiry);
+router.post('/:id/reply', verifyToken, replyToInquiry);
 router.put('/:id/status', verifyToken, landlordOrAgentMiddleware, updateInquiryStatus);
 
 // Admin
