@@ -194,17 +194,16 @@ export const deleteFlagService = async (flagId) => {
  * Search users by email or name — for the "User Email/Name" dropdown in Create Flag form
  */
 export const searchUsersForFlagService = async (search) => {
-  if (!search) throw new Error('Search term is required');
-
-  const users = await User.find({
+  const filter = search ? {
     $or: [
       { firstName: { $regex: search, $options: 'i' } },
       { lastName:  { $regex: search, $options: 'i' } },
       { email:     { $regex: search, $options: 'i' } },
     ],
-  })
-    .select('firstName lastName email role accountStatus profileImage')
-    .limit(10);
+  } : {};
+
+  const users = await User.find(filter)
+    .select('firstName lastName email role accountStatus profileImage');
 
   return users;
 };
