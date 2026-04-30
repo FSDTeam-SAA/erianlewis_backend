@@ -191,7 +191,7 @@ export const deleteFlagService = async (flagId) => {
 
 
 /**
- * Search users by email or name — for the "User Email/Name" dropdown in Create Flag form
+ * Search users by email or name — for the "User Email/Name" dropdown in Create Flags form
  */
 export const searchUsersForFlagService = async (search) => {
   const filter = search ? {
