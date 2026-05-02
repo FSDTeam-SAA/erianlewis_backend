@@ -1,3 +1,5 @@
+import jwt from 'jsonwebtoken';
+import { clientUrl, accessTokenSecrete } from '../../core/config/config.js';
 import { generateResponse } from '../../lib/responseFormate.js';
 import User from './auth.model.js';
 import {
@@ -9,6 +11,7 @@ import {
   verifyCodeService,
   resetPasswordService,
   changePasswordService,
+  completeGoogleRegisterService,
 } from './auth.service.js';
 
 
@@ -39,6 +42,40 @@ export const registerUser = async (req, res, next) => {
     if (CLIENT_ERRORS.includes(error.message)) {
       return generateResponse(res, 400, false, error.message, null);
     }
+    next(error);
+  }
+};
+
+
+// ── Google callback ─────────────────────────────────────────────────────────
+export const googleCallback = (req, res) => {
+  const { user, isNew } = req.user; // set by passport strategy
+
+  if (!isNew) {
+    // Existing user — issue real tokens, redirect to dashboard
+    const accessToken = user.generateAccessToken({ _id: user._id, role: user.role });
+    return res.redirect(`${clientUrl}/auth/google/success?token=${accessToken}&isNew=false`);
+  }
+
+  // New user — issue a short-lived TEMP token for the role/plan step
+  const tempToken = jwt.sign(
+    { _id: user._id, purpose: 'complete-registration' },
+    accessTokenSecrete,
+    { expiresIn: '30m' }
+  );
+
+  return res.redirect(`${clientUrl}/register/complete?tempToken=${tempToken}`);
+};
+
+
+// ── Complete Google registration ────────────────────────────────────────────
+export const completeGoogleRegister = async (req, res, next) => {
+  try {
+    const data = await completeGoogleRegisterService(req.body);
+    return generateResponse(res, 200, true, 'Registration completed', data);
+  } catch (error) {
+    if (CLIENT_ERRORS.includes(error.message))
+      return generateResponse(res, 400, false, error.message, null);
     next(error);
   }
 };

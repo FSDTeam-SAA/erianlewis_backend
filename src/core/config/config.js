@@ -30,6 +30,11 @@ export const cloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME;
 export const cloudinaryApiKey = process.env.CLOUDINARY_API_KEY;
 export const cloudinarySecret = process.env.CLOUDINARY_API_SECRET;
 
+export const googleClientId = process.env.GOOGLE_CLIENT_ID;
+export const googleClientSecret = process.env.GOOGLE_CLIENT_SECRECT;
+export const serverUrl = process.env.SERVER_URL;
+
+
 // Stripe / client config
 export const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
   // ← add this

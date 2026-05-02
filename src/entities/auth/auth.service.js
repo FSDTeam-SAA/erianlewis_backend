@@ -3,7 +3,7 @@ import Plan from '../plan/plan.model.js';
 import Stripe from 'stripe';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
-import { refreshTokenSecrete, emailExpires, stripeSecretKey, clientUrl } from '../../core/config/config.js';
+import { refreshTokenSecrete, emailExpires, stripeSecretKey, clientUrl, accessTokenSecrete } from '../../core/config/config.js';
 import sendEmail from '../../lib/sendEmail.js';
 import verificationCodeTemplate from '../../lib/emailTemplates.js';
 import RoleType from '../../lib/types.js';
@@ -12,143 +12,220 @@ const stripe = new Stripe(stripeSecretKey);
 const PAID_ROLES = [RoleType.LANDLORD, RoleType.AGENT];
 
 
+// ── registerUserService — add OTP send for manual, skip for google ──────────
 export const registerUserService = async (payload) => {
-  const {
-    // Step 1 — personal info
-    firstName, lastName, phone, email, password, confirmPassword,
+  const { firstName, lastName, phone, email, password, confirmPassword,
+          role = RoleType.USER, entityType, individual, business, planId } = payload;
 
-    // Step 2 — role
-    role = RoleType.USER,
-
-    // Step 3 — entity type (LANDLORD: individual|business, AGENT: business only)
-    entityType,
-    individual, // { operatingLocations: [...ids], numberOfProperties: N }
-    business,   // { businessName, aboutBusiness, operatingLocations: [...ids], numberOfProperties: N }
-
-    // Step 5 — plan
-    planId,
-  } = payload;
-
-  // ── Validate personal info ─────────────────────────────────────────────────
   if (!firstName || !lastName) throw new Error('First name and last name are required');
   if (!email || !password)     throw new Error('Email and password are required');
   if (password !== confirmPassword) throw new Error('Passwords do not match');
 
-  // ── Validate role ──────────────────────────────────────────────────────────
   const allowedRoles = [RoleType.USER, RoleType.LANDLORD, RoleType.AGENT];
   if (!allowedRoles.includes(role)) throw new Error('Invalid role');
 
-  // ── Check duplicate ────────────────────────────────────────────────────────
   const existingUser = await User.findOne({ email });
   if (existingUser) throw new Error('User already registered');
 
   const isPaidRole = PAID_ROLES.includes(role);
 
-  // ── USER — simple registration, no payment ─────────────────────────────────
+  // ── USER ────────────────────────────────────────────────────────────────────
   if (!isPaidRole) {
-    const newUser = new User({
+    const newUser = await new User({
       firstName, lastName, phone, email, password,
       role,
+      authProvider:  'local',
       accountStatus: 'active',
-    });
-    const user = await newUser.save();
+      isVerified:    false,
+    }).save();
+
+    const otp = generateOtp();               // your existing helper
+    newUser.otp        = otp;
+    newUser.otpExpires = Date.now() + 10 * 60 * 1000;
+    await newUser.save();
+    await sendOtpEmail(email, otp);          // your existing helper
+
     return {
-      _id: user._id, firstName, lastName, phone, email,
-      role: user.role,
-      accountStatus: user.accountStatus,
+      _id: newUser._id, firstName, lastName, email,
+      role: newUser.role,
+      requiresOtp:     true,
       requiresPayment: false,
     };
   }
 
-  // ── LANDLORD / AGENT — validate entity + plan ──────────────────────────────
+  // ── LANDLORD / AGENT — same validation as before ────────────────────────────
   if (!entityType) throw new Error('Entity type is required for Landlord or Agent');
   if (!['individual', 'business'].includes(entityType))
     throw new Error('Entity type must be individual or business');
-
-  // AGENT can ONLY be business
   if (role === RoleType.AGENT && entityType !== 'business')
     throw new Error('Agents must register as a business entity');
 
-  // Validate individual fields
   if (entityType === 'individual') {
-    if (!individual?.operatingLocations?.length)
-      throw new Error('Operating location is required');
-    if (individual?.numberOfProperties == null)
-      throw new Error('Number of properties is required');
+    if (!individual?.operatingLocations?.length) throw new Error('Operating location is required');
+    if (individual?.numberOfProperties == null)  throw new Error('Number of properties is required');
   }
-
-  // Validate business fields
   if (entityType === 'business') {
-    if (!business?.businessName)
-      throw new Error('Business name is required');
-    if (!business?.operatingLocations?.length)
-      throw new Error('Operating location is required');
-    if (business?.numberOfProperties == null)
-      throw new Error('Number of properties is required');
+    if (!business?.businessName)                 throw new Error('Business name is required');
+    if (!business?.operatingLocations?.length)   throw new Error('Operating location is required');
+    if (business?.numberOfProperties == null)    throw new Error('Number of properties is required');
   }
 
-  // Validate plan
   if (!planId) throw new Error('Plan is required for Landlord or Agent');
   const plan = await Plan.findById(planId);
   if (!plan)                    throw new Error('Plan not found');
   if (plan.status !== 'active') throw new Error('Selected plan is not active');
 
-  // Optionally enforce plan is meant for the correct role
-  // if (plan.role && plan.role !== role) throw new Error('Selected plan is not valid for your role');
-
-  // ── Save user ──────────────────────────────────────────────────────────────
-  const newUser = new User({
+  const newUser = await new User({
     firstName, lastName, phone, email, password,
     role,
+    authProvider:  'local',
     accountStatus: 'pending_payment',
+    isVerified:    false,
     entityType,
     individual: entityType === 'individual' ? individual : null,
     business:   entityType === 'business'   ? business   : null,
     subscription: { planId },
-    stripeSessionId: null,
+  }).save();
+
+  // Send OTP — user must verify email BEFORE Stripe
+  const otp = Math.floor(100000 + Math.random() * 900000).toString(); // 6-digit OTP
+  newUser.otp        = otp;
+  newUser.otpExpires = new Date(Date.now() + 10 * 60 * 1000);
+  await newUser.save();
+
+  await sendEmail({
+    to:      email,
+    subject: 'Verify your email — OTP',
+    html:    `<p>Your OTP is <strong>${otp}</strong>. It expires in 10 minutes.</p>`,
   });
 
-  const user = await newUser.save();
-
-  // ── Create Stripe checkout session ─────────────────────────────────────────
+  // Create Stripe session
   const session = await stripe.checkout.sessions.create({
     payment_method_types: ['card'],
     mode: 'payment',
     customer_email: email,
-    line_items: [
-      {
-        price_data: {
-          currency: 'usd',
-          unit_amount: Math.round(plan.price * 100),
-          product_data: {
-            name: plan.title || plan.name,
-            description: `${plan.billingCycle} plan — up to ${plan.maxProperties ?? 'unlimited'} properties`,
-          },
+    line_items: [{
+      price_data: {
+        currency: 'usd',
+        unit_amount: Math.round(plan.price * 100),
+        product_data: {
+          name: plan.title || plan.name,
+          description: `${plan.billingCycle} plan — up to ${plan.maxProperties ?? 'unlimited'} properties`,
         },
-        quantity: 1,
       },
-    ],
-    metadata: {
-      userId: user._id.toString(),
-      planId: plan._id.toString(),
-    },
+      quantity: 1,
+    }],
+    metadata: { userId: newUser._id.toString(), planId: plan._id.toString() },
     success_url: `${clientUrl}/register/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url:  `${clientUrl}/register/cancelled`,
   });
 
-  // Save stripe session ID
+  newUser.stripeSessionId = session.id;
+  await newUser.save();
+
+  return {
+    _id: newUser._id, firstName, lastName, email,
+    role:            newUser.role,
+    requiresOtp:     true,       // ← verify email first
+    requiresPayment: true,
+    stripeUrl:       session.url, // frontend uses this after OTP is verified
+  };
+};
+
+
+// ── completeGoogleRegisterService ───────────────────────────────────────────
+export const completeGoogleRegisterService = async (payload) => {
+  const { tempToken, role, entityType, individual, business, planId } = payload;
+
+  // Verify temp token
+  let decoded;
+  try {
+    decoded = jwt.verify(tempToken, accessTokenSecrete);
+  } catch {
+    throw new Error('Invalid or expired session. Please sign in with Google again.');
+  }
+
+  if (decoded.purpose !== 'complete-registration')
+    throw new Error('Invalid token purpose');
+
+  const user = await User.findById(decoded._id);
+  if (!user) throw new Error('User not found');
+  if (user.role) throw new Error('Registration already completed');  // prevent re-submit
+
+  // Role validation
+  const allowedRoles = [RoleType.USER, RoleType.LANDLORD, RoleType.AGENT];
+  if (!allowedRoles.includes(role)) throw new Error('Invalid role');
+
+  const isPaidRole = PAID_ROLES.includes(role);
+
+  // ── USER ──────────────────────────────────────────────────────────────────
+  if (!isPaidRole) {
+    user.role          = role;
+    user.accountStatus = 'active';
+    await user.save();
+
+    const accessToken = user.generateAccessToken({ _id: user._id, role: user.role });
+    return { accessToken, requiresPayment: false };
+  }
+
+  // ── LANDLORD / AGENT ──────────────────────────────────────────────────────
+  if (!entityType) throw new Error('Entity type is required');
+  if (!['individual', 'business'].includes(entityType))
+    throw new Error('Entity type must be individual or business');
+  if (role === RoleType.AGENT && entityType !== 'business')
+    throw new Error('Agents must register as a business entity');
+
+  if (entityType === 'individual') {
+    if (!individual?.operatingLocations?.length) throw new Error('Operating location is required');
+    if (individual?.numberOfProperties == null)  throw new Error('Number of properties is required');
+  }
+  if (entityType === 'business') {
+    if (!business?.businessName)                 throw new Error('Business name is required');
+    if (!business?.operatingLocations?.length)   throw new Error('Operating location is required');
+    if (business?.numberOfProperties == null)    throw new Error('Number of properties is required');
+  }
+
+  if (!planId) throw new Error('Plan is required');
+  const plan = await Plan.findById(planId);
+  if (!plan)                    throw new Error('Plan not found');
+  if (plan.status !== 'active') throw new Error('Selected plan is not active');
+
+  user.role          = role;
+  user.entityType    = entityType;
+  user.individual    = entityType === 'individual' ? individual : null;
+  user.business      = entityType === 'business'   ? business   : null;
+  user.accountStatus = 'pending_payment';
+  user.subscription  = { planId };
+  await user.save();
+
+  const session = await stripe.checkout.sessions.create({
+    payment_method_types: ['card'],
+    mode: 'payment',
+    customer_email: user.email,
+    line_items: [{
+      price_data: {
+        currency: 'usd',
+        unit_amount: Math.round(plan.price * 100),
+        product_data: {
+          name: plan.title || plan.name,
+          description: `${plan.billingCycle} plan — up to ${plan.maxProperties ?? 'unlimited'} properties`,
+        },
+      },
+      quantity: 1,
+    }],
+    metadata: { userId: user._id.toString(), planId: plan._id.toString() },
+    success_url: `${clientUrl}/register/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url:  `${clientUrl}/register/cancelled`,
+  });
+
   user.stripeSessionId = session.id;
   await user.save();
 
   return {
-    _id: user._id, firstName, lastName, phone, email,
-    role:            user.role,
-    accountStatus:   user.accountStatus,
     requiresPayment: true,
     stripeUrl:       session.url,
   };
 };
-
 
 
 
