@@ -96,7 +96,7 @@ export const getAllRentalPropertiesController = async (req, res) => {
       type, listingType, minPrice, maxPrice, bedrooms,
       bathrooms, petFriendly, amenities, filterCurrency, userRole,
     });
-    generateResponse(res, 200, true, "Rental properties fetched successfully", data);
+    generateResponse(res, 200, true, "Rental properties fetched successfully, ci/cd", data);
   } catch (error) {
     generateResponse(res, 500, false, "Failed to fetch rental properties", null);
   }
