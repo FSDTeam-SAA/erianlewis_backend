@@ -50,10 +50,16 @@ const UserSchema = new mongoose.Schema(
       default: 'male',
     },
 
+
+    // for social login
+    googleId:     { type: String, default: null },
+    authProvider: { type: String, enum: ['local', 'google'], default: 'local' },
+
+
     role: {
       type: String,
       default: RoleType.USER,
-      enum: [RoleType.USER, RoleType.ADMIN, RoleType.LANDLORD, RoleType.AGENT],
+      enum: [RoleType.USER, RoleType.ADMIN, RoleType.LANDLORD, RoleType.AGENT, null],
     },
 
     // LANDLORD / AGENT only
@@ -66,7 +72,7 @@ const UserSchema = new mongoose.Schema(
     // null            = USER (no payment needed)
     accountStatus: {
       type: String,
-      enum: ['pending_payment', 'active', 'suspended'],
+      enum: ['pending_payment', 'active', 'suspended', null],
       default: null,
     },
 
