@@ -27,8 +27,17 @@ router.get(
 
 router.get(
   '/google/callback',
+  (req, res, next) => {
+    if (!req.query.code) {
+      return res.status(400).json({
+        status: false,
+        message: 'Invalid request. Do not open this URL directly. Start OAuth from GET /api/v1/auth/google',
+      });
+    }
+    next();
+  },
   passport.authenticate('google', { session: false, failureRedirect: '/login' }),
-  googleCallback        // controller below
+  googleCallback
 );
 
 // ── Complete Google registration (role/plan step) ───────────────────────────
