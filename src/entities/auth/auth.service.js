@@ -39,11 +39,16 @@ export const registerUserService = async (payload) => {
       isVerified:    false,
     }).save();
 
-    const otp = generateOtp();               // your existing helper
+    const otp = Math.floor(100000 + Math.random() * 900000).toString(); // 6-digit OTP
     newUser.otp        = otp;
-    newUser.otpExpires = Date.now() + 10 * 60 * 1000;
+    newUser.otpExpires = new Date(Date.now() + 10 * 60 * 1000);
     await newUser.save();
-    await sendOtpEmail(email, otp);          // your existing helper
+
+    await sendEmail({
+      to:      email,
+      subject: 'Verify your email — OTP',
+      html:    `<p>Your OTP is <strong>${otp}</strong>. It expires in 10 minutes.</p>`,
+    });        // your existing helper
 
     return {
       _id: newUser._id, firstName, lastName, email,
