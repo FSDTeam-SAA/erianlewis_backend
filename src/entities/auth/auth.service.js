@@ -125,7 +125,8 @@ export const registerUserService = async (payload) => {
     cancel_url:  `${clientUrl}/register/cancelled`,
   });
 
-  newUser.stripeSessionId = session.id;
+  newUser.stripeSessionId  = session.id;
+  newUser.stripeCheckoutUrl = session.url;
   await newUser.save();
 
   return {
@@ -390,24 +391,36 @@ export const confirmPaymentService = async ({ userId, stripeSessionId }) => {
 
   const updatedUser = await User.findById(userId).populate('subscription.planId');
 
+  // Generate tokens so frontend can auto-login after payment
+  const payload      = { _id: updatedUser._id, role: updatedUser.role };
+  const accessToken  = updatedUser.generateAccessToken(payload);
+  const refreshToken = updatedUser.generateRefreshToken(payload);
+
+  updatedUser.refreshToken = refreshToken;
+  await updatedUser.save({ validateBeforeSave: false });
+
   return {
-    _id:                   updatedUser._id,
-    email:                 updatedUser.email,
-    role:                  updatedUser.role,
-    accountStatus:         updatedUser.accountStatus,
-    hasActiveSubscription: updatedUser.hasActiveSubscription,
-    subscription: {
-      plan: {
-        _id:             plan._id,
-        name:            plan.name,
-        title:           plan.title,
-        price:           plan.price,
-        billingCycle:    plan.billingCycle,
-        maxProperties:   plan.maxProperties,
-        displayFeatures: plan.displayFeatures,
+    accessToken,
+    refreshToken,
+    user: {
+      _id:                   updatedUser._id,
+      email:                 updatedUser.email,
+      role:                  updatedUser.role,
+      accountStatus:         updatedUser.accountStatus,
+      hasActiveSubscription: updatedUser.hasActiveSubscription,
+      subscription: {
+        plan: {
+          _id:             plan._id,
+          name:            plan.name,
+          title:           plan.title,
+          price:           plan.price,
+          billingCycle:    plan.billingCycle,
+          maxProperties:   plan.maxProperties,
+          displayFeatures: plan.displayFeatures,
+        },
+        startDate: updatedUser.subscription.startDate,
+        endDate:   updatedUser.subscription.endDate,
       },
-      startDate: updatedUser.subscription.startDate,
-      endDate:   updatedUser.subscription.endDate,
     },
   };
 };
@@ -559,7 +572,22 @@ export const verifyCodeService = async ({ email, otp }) => {
   user.otpVerified = true;
   user.resetExpires = new Date(Date.now() + 15 * 60 * 1000);
 
+  // Generate tokens for all roles after OTP verification
+  const payload      = { _id: user._id, role: user.role };
+  const accessToken  = user.generateAccessToken(payload);
+  const refreshToken = user.generateRefreshToken(payload);
+
+  user.refreshToken = refreshToken;
   await user.save({ validateBeforeSave: false });
+
+  return {
+    accessToken,
+    refreshToken,
+    user: {
+      _id: user._id, firstName: user.firstName, lastName: user.lastName,
+      email: user.email, role: user.role, accountStatus: user.accountStatus,
+    },
+  };
 };
 
 
