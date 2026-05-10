@@ -5,6 +5,7 @@ import User from './auth.model.js';
 import {
   registerUserService,
   confirmPaymentService,
+  getRegistrationSessionService,
   loginUserService,
   refreshAccessTokenService,
   forgetPasswordService,
@@ -142,13 +143,34 @@ export const forgetPassword = async (req, res, next) => {
 export const verifyCode = async (req, res, next) => {
   try {
     const { otp, email } = req.body;
-    await verifyCodeService({ otp, email });
-    return generateResponse(res, 200, true, 'Verification successful', null);
+    const data = await verifyCodeService({ otp, email });
+    return generateResponse(res, 200, true, 'Verification successful', data);
   } catch (error) {
     if (error.message === 'Email and otp are required') return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'Invalid email')              return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'Otp not found')              return generateResponse(res, 404, false, error.message, null);
     if (error.message === 'Invalid or expired otp')     return generateResponse(res, 403, false, error.message, null);
+    next(error);
+  }
+};
+
+
+export const getRegistrationSession = async (req, res, next) => {
+  try {
+    const stripeSessionId = req.query.session_id || req.query.stripeSessionId;
+    const data = await getRegistrationSessionService({ stripeSessionId });
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    res.set('Surrogate-Control', 'no-store');
+    return generateResponse(res, 200, true, 'Registration session fetched successfully', data);
+  } catch (error) {
+    if (error.message === 'stripeSessionId is required') {
+      return generateResponse(res, 400, false, error.message, null);
+    }
+    if (error.message === 'Registration session not found') {
+      return generateResponse(res, 404, false, error.message, null);
+    }
     next(error);
   }
 };
