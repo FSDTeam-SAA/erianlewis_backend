@@ -1,9 +1,45 @@
 import Stripe from 'stripe';
 import User from '../auth/auth.model.js';
 import Plan from '../plan/plan.model.js';
+import sendEmail from '../../lib/sendEmail.js';
+import { getSubscriptionPaymentConfirmationTemplate } from '../../lib/emailTemplates.js';
 
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+
+const sendSubscriptionPaymentConfirmationEmail = async ({
+  user,
+  plan,
+  stripeSessionId,
+  amount,
+  currency = 'USD',
+  paymentDate,
+  subscriptionStartDate,
+  subscriptionEndDate,
+}) => {
+  try {
+    await sendEmail({
+      to: user.email,
+      subject: 'Payment successful - your subscription is now active',
+      html: getSubscriptionPaymentConfirmationTemplate({
+        name: [user.firstName, user.lastName].filter(Boolean).join(' ') || 'there',
+        accountRole: user.role || 'Account',
+        planName: plan?.title || plan?.name || 'Subscription plan',
+        billingCycle: plan?.billingCycle
+          ? `${plan.billingCycle.charAt(0).toUpperCase()}${plan.billingCycle.slice(1)}`
+          : 'Subscription',
+        amount,
+        currency,
+        stripeSessionId,
+        paymentDate,
+        subscriptionStartDate,
+        subscriptionEndDate,
+      }),
+    });
+  } catch (error) {
+    console.error('[Webhook][PaymentEmail] Failed to send confirmation email:', error.message);
+  }
+};
 
 /**
  * Stripe Webhook — checkout.session.completed
@@ -106,6 +142,17 @@ export const stripeWebhook = async (req, res) => {
     }
  
     await user.save({ validateBeforeSave: false });
+
+    await sendSubscriptionPaymentConfirmationEmail({
+      user,
+      plan,
+      stripeSessionId: session.id,
+      amount: typeof session.amount_total === 'number' ? session.amount_total / 100 : plan?.price,
+      currency: session.currency || 'USD',
+      paymentDate: session.created ? new Date(session.created * 1000) : startDate,
+      subscriptionStartDate: startDate,
+      subscriptionEndDate: endDate,
+    });
  
     return res.status(200).send('Webhook received');
  

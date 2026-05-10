@@ -5,11 +5,45 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { refreshTokenSecrete, emailExpires, stripeSecretKey, clientUrl, accessTokenSecrete } from '../../core/config/config.js';
 import sendEmail from '../../lib/sendEmail.js';
-import verificationCodeTemplate from '../../lib/emailTemplates.js';
+import verificationCodeTemplate, { getSubscriptionPaymentConfirmationTemplate } from '../../lib/emailTemplates.js';
 import RoleType from '../../lib/types.js';
 
 const stripe = new Stripe(stripeSecretKey);
 const PAID_ROLES = [RoleType.LANDLORD, RoleType.AGENT];
+
+const sendSubscriptionPaymentConfirmationEmail = async ({
+  user,
+  plan,
+  stripeSessionId,
+  amount,
+  currency = 'USD',
+  paymentDate,
+  subscriptionStartDate,
+  subscriptionEndDate,
+}) => {
+  try {
+    await sendEmail({
+      to: user.email,
+      subject: 'Payment successful - your subscription is now active',
+      html: getSubscriptionPaymentConfirmationTemplate({
+        name: [user.firstName, user.lastName].filter(Boolean).join(' ') || 'there',
+        accountRole: user.role || 'Account',
+        planName: plan?.title || plan?.name || 'Subscription plan',
+        billingCycle: plan?.billingCycle
+          ? `${plan.billingCycle.charAt(0).toUpperCase()}${plan.billingCycle.slice(1)}`
+          : 'Subscription',
+        amount,
+        currency,
+        stripeSessionId,
+        paymentDate,
+        subscriptionStartDate,
+        subscriptionEndDate,
+      }),
+    });
+  } catch (error) {
+    console.error('[PaymentEmail] Failed to send confirmation email:', error.message);
+  }
+};
 
 
 // ── registerUserService — add OTP send for manual, skip for google ──────────
@@ -389,6 +423,15 @@ export const confirmPaymentService = async ({ userId, stripeSessionId }) => {
 
   await user.save({ validateBeforeSave: false });
 
+  let stripeSession = null;
+  if (stripeSessionId) {
+    try {
+      stripeSession = await stripe.checkout.sessions.retrieve(stripeSessionId);
+    } catch (error) {
+      console.error('[PaymentEmail] Unable to retrieve Stripe session:', error.message);
+    }
+  }
+
   const updatedUser = await User.findById(userId).populate('subscription.planId');
 
   // Generate tokens so frontend can auto-login after payment
@@ -398,6 +441,17 @@ export const confirmPaymentService = async ({ userId, stripeSessionId }) => {
 
   updatedUser.refreshToken = refreshToken;
   await updatedUser.save({ validateBeforeSave: false });
+
+  await sendSubscriptionPaymentConfirmationEmail({
+    user: updatedUser,
+    plan,
+    stripeSessionId: stripeSessionId || updatedUser.stripeSessionId,
+    amount: typeof stripeSession?.amount_total === 'number' ? stripeSession.amount_total / 100 : plan?.price,
+    currency: stripeSession?.currency || 'USD',
+    paymentDate: stripeSession?.created ? new Date(stripeSession.created * 1000) : now,
+    subscriptionStartDate: updatedUser.subscription.startDate,
+    subscriptionEndDate: updatedUser.subscription.endDate,
+  });
 
   return {
     accessToken,
@@ -421,6 +475,61 @@ export const confirmPaymentService = async ({ userId, stripeSessionId }) => {
         startDate: updatedUser.subscription.startDate,
         endDate:   updatedUser.subscription.endDate,
       },
+    },
+  };
+};
+
+export const getRegistrationSessionService = async ({ stripeSessionId }) => {
+  if (!stripeSessionId) throw new Error('stripeSessionId is required');
+
+  let user = await User.findOne({ stripeSessionId })
+    .populate('subscription.planId')
+    .select('_id firstName lastName email role profileImage accountStatus hasActiveSubscription subscription refreshToken stripeSessionId');
+
+  if (!user) throw new Error('Registration session not found');
+
+  if (user.accountStatus !== 'active') {
+    const stripeSession = await stripe.checkout.sessions.retrieve(stripeSessionId);
+
+    if (stripeSession?.payment_status === 'paid') {
+      await confirmPaymentService({
+        userId: user._id,
+        stripeSessionId,
+      });
+
+      user = await User.findById(user._id)
+        .populate('subscription.planId')
+        .select('_id firstName lastName email role profileImage accountStatus hasActiveSubscription subscription refreshToken stripeSessionId');
+    }
+  }
+
+  if (user.accountStatus !== 'active') {
+    return {
+      isReady: false,
+      accountStatus: user.accountStatus,
+    };
+  }
+
+  const payload = { _id: user._id, role: user.role };
+  const accessToken = user.generateAccessToken(payload);
+  const refreshToken = user.generateRefreshToken(payload);
+
+  user.refreshToken = refreshToken;
+  await user.save({ validateBeforeSave: false });
+
+  return {
+    isReady: true,
+    accessToken,
+    refreshToken,
+    user: {
+      _id: user._id,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      role: user.role,
+      profileImage: user.profileImage,
+      accountStatus: user.accountStatus,
+      hasActiveSubscription: user.hasActiveSubscription,
     },
   };
 };
@@ -571,8 +680,17 @@ export const verifyCodeService = async ({ email, otp }) => {
   user.otp = null; user.otpExpires = null;
   user.otpVerified = true;
   user.resetExpires = new Date(Date.now() + 15 * 60 * 1000);
+  await user.save({ validateBeforeSave: false });
 
-  // Generate tokens for all roles after OTP verification
+  if (user.accountStatus !== 'active') {
+    return {
+      user: {
+        _id: user._id, firstName: user.firstName, lastName: user.lastName,
+        email: user.email, role: user.role, accountStatus: user.accountStatus,
+      },
+    };
+  }
+
   const payload      = { _id: user._id, role: user.role };
   const accessToken  = user.generateAccessToken(payload);
   const refreshToken = user.generateRefreshToken(payload);
