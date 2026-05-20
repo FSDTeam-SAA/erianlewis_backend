@@ -11,6 +11,7 @@ import {
   deleteAdminNoteService,
   adminDeleteInquiryService,
 } from './inquiry.service.js';
+import { getIpFromRequest } from '../../lib/ipLocation.js';
 
 
 // ─── PUBLIC ──────────────────────────────────
@@ -18,7 +19,8 @@ import {
 export const createInquiry = async (req, res, next) => {
   try {
     const sentBy = req.user?._id || null;
-    const data = await createInquiryService(req.body, sentBy);
+    const ip     = getIpFromRequest(req);
+    const data   = await createInquiryService(req.body, sentBy, ip);
     return generateResponse(res, 201, true, 'Inquiry sent successfully', data);
   } catch (error) {
     const clientErrors = [
