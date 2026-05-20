@@ -3,4 +3,8 @@
 /build
 /dist
 
+<<<<<<< HEAD
 .env
+=======
+config.bat
+>>>>>>> f164d9bb65bcfabd698d2830949fdcb28ace3bd3
