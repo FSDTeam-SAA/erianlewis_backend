@@ -34,6 +34,11 @@ const InquirySchema = new mongoose.Schema({
   // admin-only internal notes
   adminNotes: { type: [AdminNoteSchema], default: [] },
 
+  // IP location tracking
+  isInternational:     { type: Boolean, default: false },
+  inquirerCountry:     { type: String, default: '' },
+  inquirerCountryCode: { type: String, default: '' },
+
   status: {
     type: String,
     enum: ['new', 'read', 'replied', 'closed'],

@@ -1,45 +1,80 @@
 import Inquiry from './inquiry.model.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
 import User from '../auth/auth.model.js';
+import Settings from '../settings/settings.model.js';
 import sendEmail from '../../lib/sendEmail.js';
 import { getOwnerReplyTemplate } from '../../lib/emailTemplates.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
+import { checkIfCaribbean } from '../../lib/ipLocation.js';
 
 // ─────────────────────────────────────────────
 // PUBLIC — Submit inquiry
 // ─────────────────────────────────────────────
 
-export const createInquiryService = async (payload, sentBy = null) => {
+export const createInquiryService = async (payload, sentBy = null, ip = null) => {
   const { propertyId, fullName, email, phone, message } = payload;
 
   if (!propertyId) throw new Error('Property is required');
-  if (!fullName) throw new Error('Full name is required');
-  if (!email) throw new Error('Email is required');
-  if (!message) throw new Error('Message is required');
+  if (!fullName)   throw new Error('Full name is required');
+  if (!email)      throw new Error('Email is required');
+  if (!message)    throw new Error('Message is required');
 
-  const property = await RentalProperty.findById(propertyId).populate(
-    'address.island',
-    'name'
-  );
+  const property = await RentalProperty.findById(propertyId).populate('address.island', 'name');
   if (!property) throw new Error('Property not found');
 
   const landlordId = property.createdBy;
   if (!landlordId) throw new Error('Property has no owner assigned');
 
-  const landlord = await User.findById(landlordId).select(
-    'firstName lastName email'
-  );
+  const landlord = await User.findById(landlordId).select('firstName lastName email');
   if (!landlord) throw new Error('Landlord not found');
 
+  // ── IP check — is the inquirer from the Caribbean? ──────────────────────
+  const location = await checkIfCaribbean(ip);
+  const isInternational = !location.isCaribbean;
+
   const inquiry = await Inquiry.create({
-    property: propertyId,
-    landlord: landlordId,
-    sentBy: sentBy || null,
+    property:            propertyId,
+    landlord:            landlordId,
+    sentBy:              sentBy || null,
     fullName,
     email,
-    phone: phone || '',
-    message
+    phone:               phone || '',
+    message,
+    isInternational,
+    inquirerCountry:     location.country,
+    inquirerCountryCode: location.countryCode,
   });
+
+  // ── Route email based on location ───────────────────────────────────────
+  if (isInternational) {
+    // International inquiry — send to admin/broker
+    const settings = await Settings.findOne({ singleton: true });
+    const adminEmails = [...(settings?.contactSupport?.emailAddresses || [])];
+
+    // Fallback to ADMIN users if no emails configured in settings
+    if (adminEmails.length === 0) {
+      const admins = await User.find({ role: 'ADMIN' }).select('email');
+      admins.forEach(a => adminEmails.push(a.email));
+    }
+
+    for (const adminEmail of adminEmails) {
+      sendEmail({
+        to: adminEmail,
+        subject: `🌍 International Inquiry from ${location.country} — ${property.basicInformation?.propertyTitle || 'Property'}`,
+        html: `
+          <h2>International Inquiry Received</h2>
+          <p><strong>From:</strong> ${fullName} (${email})</p>
+          <p><strong>Country:</strong> ${location.country} (${location.countryCode})</p>
+          <p><strong>Property:</strong> ${property.basicInformation?.propertyTitle || 'N/A'}</p>
+          <p><strong>Phone:</strong> ${phone || 'N/A'}</p>
+          <p><strong>Message:</strong></p>
+          <p>${message}</p>
+          <hr/>
+          <p><em>This inquiry was routed to you because the user is outside the Caribbean.</em></p>
+        `,
+      }).catch(err => console.error('International inquiry email error:', err.message));
+    }
+  }
 
   return inquiry;
 };
@@ -62,10 +97,7 @@ export const getLandlordInquiriesService = async (
   const total = await Inquiry.countDocuments(filter);
 
   const inquiries = await Inquiry.find(filter)
-    .populate(
-      'property',
-      'basicInformation.propertyTitle location.island photos listingType'
-    )
+    .populate('property', 'basicInformation.propertyTitle location.island photos listingType')
     .populate('sentBy', 'firstName lastName email profileImage')
     .populate('replies.repliedBy', 'firstName lastName')
     .sort({ createdAt: -1 })
@@ -80,22 +112,14 @@ export const getLandlordInquiriesService = async (
   ]);
 
   return {
-    counts: {
-      all: allCount,
-      new: newCount,
-      read: readCount,
-      replied: repliedCount
-    },
+    counts: { all: allCount, new: newCount, read: readCount, replied: repliedCount },
     inquiries,
     paginationInfo: createPaginationInfo(numericPage, numericLimit, total)
   };
 };
 
 export const getLandlordInquiryByIdService = async (landlordId, inquiryId) => {
-  const inquiry = await Inquiry.findOne({
-    _id: inquiryId,
-    landlord: landlordId
-  })
+  const inquiry = await Inquiry.findOne({ _id: inquiryId, landlord: landlordId })
     .populate('property', 'basicInformation location photos listingType')
     .populate('sentBy', 'firstName lastName email profileImage')
     .populate('replies.repliedBy', 'firstName lastName email');
@@ -121,8 +145,7 @@ export const replyToInquiryService = async (landlordId, inquiryId, message, isAd
   inquiry.status = 'replied';
   await inquiry.save();
 
-  const propertyTitle =
-    inquiry.property?.basicInformation?.propertyTitle || 'Property';
+  const propertyTitle = inquiry.property?.basicInformation?.propertyTitle || 'Property';
   const ownerName = `${inquiry.landlord.firstName} ${inquiry.landlord.lastName}`;
 
   sendEmail({
@@ -135,25 +158,16 @@ export const replyToInquiryService = async (landlordId, inquiryId, message, isAd
       replyMessage: message,
       originalMessage: inquiry.message
     })
-  }).catch((err) => {
-    console.error('Inquiry reply email error:', err.message);
-  });
+  }).catch(err => console.error('Inquiry reply email error:', err.message));
 
   return inquiry;
 };
 
-export const updateInquiryStatusService = async (
-  landlordId,
-  inquiryId,
-  status
-) => {
+export const updateInquiryStatusService = async (landlordId, inquiryId, status) => {
   const validStatuses = ['new', 'read', 'replied', 'closed'];
   if (!validStatuses.includes(status)) throw new Error('Invalid status');
 
-  const inquiry = await Inquiry.findOne({
-    _id: inquiryId,
-    landlord: landlordId
-  });
+  const inquiry = await Inquiry.findOne({ _id: inquiryId, landlord: landlordId });
   if (!inquiry) throw new Error('Inquiry not found');
 
   inquiry.status = status;
@@ -165,28 +179,19 @@ export const updateInquiryStatusService = async (
 // ADMIN — All inquiries + internal notes
 // ─────────────────────────────────────────────
 
-export const adminGetAllInquiriesService = async ({
-  page = 1,
-  limit = 10,
-  status,
-  propertyId,
-  landlordId
-}) => {
+export const adminGetAllInquiriesService = async ({ page = 1, limit = 10, status, propertyId, landlordId }) => {
   const numericPage = Number(page) || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = {};
-  if (status) filter.status = status;
+  if (status)     filter.status   = status;
   if (propertyId) filter.property = propertyId;
   if (landlordId) filter.landlord = landlordId;
 
   const total = await Inquiry.countDocuments(filter);
 
   const inquiries = await Inquiry.find(filter)
-    .populate(
-      'property',
-      'basicInformation.propertyTitle location.island listingType'
-    )
+    .populate('property', 'basicInformation.propertyTitle location.island listingType')
     .populate('landlord', 'firstName lastName email role')
     .populate('sentBy', 'firstName lastName email')
     .populate('replies.repliedBy', 'firstName lastName')
@@ -195,10 +200,7 @@ export const adminGetAllInquiriesService = async ({
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return {
-    inquiries,
-    paginationInfo: createPaginationInfo(numericPage, numericLimit, total)
-  };
+  return { inquiries, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
 };
 
 export const adminGetInquiryByIdService = async (inquiryId) => {
@@ -230,8 +232,7 @@ export const deleteAdminNoteService = async (adminId, inquiryId, noteId) => {
   if (!inquiry) throw new Error('Inquiry not found');
 
   const noteIndex = inquiry.adminNotes.findIndex(
-    (n) =>
-      n._id.toString() === noteId && n.addedBy.toString() === adminId.toString()
+    (n) => n._id.toString() === noteId && n.addedBy.toString() === adminId.toString()
   );
   if (noteIndex === -1) throw new Error('Note not found');
 
