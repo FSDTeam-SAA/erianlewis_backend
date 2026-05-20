@@ -76,7 +76,6 @@ export const createInquiryService = async (payload, sentBy = null, ip = null) =>
     }
   }
 
-<<<<<<< HEAD
     // ── Send confirmation email to the inquiry submitter ───────────────────
   sendEmail({
     to:      email,
@@ -92,8 +91,6 @@ export const createInquiryService = async (payload, sentBy = null, ip = null) =>
     `,
   }).catch(err => console.error('Inquiry confirmation email error:', err.message));
  
-=======
->>>>>>> f164d9bb65bcfabd698d2830949fdcb28ace3bd3
   return inquiry;
 };
 
