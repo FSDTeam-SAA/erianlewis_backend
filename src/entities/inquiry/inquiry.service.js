@@ -76,8 +76,25 @@ export const createInquiryService = async (payload, sentBy = null, ip = null) =>
     }
   }
 
+    // ── Send confirmation email to the inquiry submitter ───────────────────
+  sendEmail({
+    to:      email,
+    subject: `We received your inquiry — ${property.basicInformation?.propertyTitle || 'Property'}`,
+    html: `
+      <h2>Hi ${fullName},</h2>
+      <p>Thank you for your inquiry. We have received your message and will get back to you shortly.</p>
+      <p><strong>Property:</strong> ${property.basicInformation?.propertyTitle || 'N/A'}</p>
+      <p><strong>Your Message:</strong></p>
+      <p>${message}</p>
+      <hr/>
+      <p>Our team will respond to you as soon as possible.</p>
+    `,
+  }).catch(err => console.error('Inquiry confirmation email error:', err.message));
+ 
   return inquiry;
 };
+
+
 
 // ─────────────────────────────────────────────
 // LANDLORD / AGENT — View & reply to inquiries

@@ -698,6 +698,24 @@ export const verifyCodeService = async ({ email, otp }) => {
   user.refreshToken = refreshToken;
   await user.save({ validateBeforeSave: false });
 
+ // Send registration success email
+  sendEmail({
+    to:      user.email,
+    subject: 'Welcome! Your registration is successful',
+    html: `
+      <h2>Welcome, ${user.firstName}!</h2>
+      <p>Your account has been successfully verified and created.</p>
+      <p><strong>Email:</strong> ${user.email}</p>
+      <p><strong>Role:</strong> ${user.role}</p>
+      ${user.accountStatus === 'pending_payment'
+        ? '<p>Please complete your payment to activate your account and start listing properties.</p>'
+        : '<p>You can now log in and start using the platform.</p>'
+      }
+      <p>Thank you for joining us!</p>
+    `,
+  }).catch(err => console.error('Registration success email error:', err.message));
+
+
   return {
     accessToken,
     refreshToken,
