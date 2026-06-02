@@ -207,9 +207,9 @@ const RentalPropertySchema = new Schema(
     },
 
     // listing status
-    status: {
+  status: {
       type: String,
-      enum: ["active", "disabled"],
+      enum: ["active", "disabled", "draft"],
       default: "active",
     },
 
