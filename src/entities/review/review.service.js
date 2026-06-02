@@ -1,4 +1,5 @@
 import Review from './review.model.js';
+import Appointment from '../appointment/appointment.model.js';
 import { createAuditLog } from '../auditLog/auditLog.helper.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
@@ -17,6 +18,14 @@ export const createReviewService = async (userId, { propertyId, rating, comment 
 
   const existing = await Review.findOne({ property: propertyId, user: userId });
   if (existing) throw new Error('You have already reviewed this property');
+
+  // Only allow review if user had a completed or confirmed appointment
+  const hasAppointment = await Appointment.findOne({
+    property: propertyId,
+    bookedBy: userId,
+    status: { $in: ['completed', 'confirmed'] },
+  });
+  if (!hasAppointment) throw new Error('You can only review a property after a confirmed or completed appointment');
 
   const review = await Review.create({
     property: propertyId,

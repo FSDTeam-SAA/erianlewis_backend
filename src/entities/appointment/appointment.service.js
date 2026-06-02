@@ -1,5 +1,7 @@
 import Appointment, { Availability, BlockedDate } from './appointment.model.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
+import User from '../auth/auth.model.js';
+import sendEmail from '../../lib/sendEmail.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
 
 const parseTimeToMinutes = (value) => {
@@ -43,7 +45,6 @@ const isTimeWithinSlot = (time, slot) => {
 
   return timeMinutes >= startMinutes && timeMinutes < endMinutes;
 };
-
 
 // ─────────────────────────────────────────────
 // AVAILABILITY
@@ -170,7 +171,27 @@ export const createAppointmentService = async (payload, bookedBy = null) => {
     notes: notes || '',
   });
 
-  return appointment.populate(['property', 'owner']);
+  const populated = await appointment.populate(['property', 'owner']);
+
+  // Notify landlord/agent via email.
+  const owner = await User.findById(ownerId).select('firstName lastName email');
+  if (owner?.email) {
+    sendEmail({
+      to: owner.email,
+      subject: `New appointment booked - ${populated.property?.basicInformation?.propertyTitle || 'Your Property'}`,
+      html: `
+        <h2>New Appointment Booked</h2>
+        <p><strong>Customer:</strong> ${customerName} (${email})</p>
+        <p><strong>Phone:</strong> ${phone}</p>
+        <p><strong>Date:</strong> ${new Date(date).toDateString()}</p>
+        <p><strong>Time:</strong> ${time}</p>
+        <p><strong>Property:</strong> ${populated.property?.basicInformation?.propertyTitle || 'N/A'}</p>
+        ${notes ? `<p><strong>Notes:</strong> ${notes}</p>` : ''}
+      `,
+    }).catch(err => console.error('Appointment notification email error:', err.message));
+  }
+
+  return populated;
 };
 
 
@@ -285,9 +306,23 @@ export const updateAppointmentStatusService = async (ownerId, appointmentId, sta
   appointment.status = status;
   await appointment.save();
 
+  // Notify tenant via email
+  sendEmail({
+    to: appointment.email,
+    subject: `Your appointment status has been updated`,
+    html: `
+      <h2>Appointment Update</h2>
+      <p>Hi ${appointment.customerName},</p>
+      <p>Your appointment status has been updated to: <strong>${status.toUpperCase()}</strong></p>
+      <p><strong>Date:</strong> ${new Date(appointment.date).toDateString()}</p>
+      <p><strong>Time:</strong> ${appointment.time}</p>
+      ${status === 'confirmed' ? '<p>Please make sure to be on time.</p>' : ''}
+      ${status === 'cancelled' ? '<p>We apologize for any inconvenience.</p>' : ''}
+    `,
+  }).catch(err => console.error('Appointment status email error:', err.message));
+
   return appointment;
 };
-
 
 /**
  * Delete appointment (owner only)
@@ -328,3 +363,4 @@ export const getAllAppointmentsService = async ({ page = 1, limit = 10, status, 
 
   return { appointments, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
 };
+

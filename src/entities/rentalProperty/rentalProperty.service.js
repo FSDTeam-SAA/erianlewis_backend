@@ -206,15 +206,13 @@ export const getAllRentalProperties = async ({
   if (island) filter["address.island"] = island;
 
   if (userRole === "ADMIN") {
-    // admin sees all statuses by default; can filter by status
     if (status) filter.status = status;
   } else if (userId) {
-    // landlord/agent sees all their own listings; can filter by status
     filter.createdBy = userId;
     if (status) filter.status = status;
+    else filter.status = { $in: ["active", "disabled", "draft"] };
   } else {
-    // public/user sees only active
-    filter.status = "active";
+    filter.status = "active"; // public never sees draft or disabled
   }
   if (type) {
     const categoryId = await tryResolveCategoryId(type);
