@@ -37,6 +37,48 @@ export const createReviewService = async (userId, { propertyId, rating, comment 
   return review.populate('user', 'firstName lastName email');
 };
 
+/**
+ * Check whether the current user can review a property
+ */
+export const getReviewEligibilityService = async (userId, propertyId) => {
+  if (!propertyId) throw new Error('Property is required');
+
+  const property = await RentalProperty.findById(propertyId).select('_id');
+  if (!property) throw new Error('Property not found');
+
+  const existingReview = await Review.findOne({ property: propertyId, user: userId }).select('_id');
+  if (existingReview) {
+    return {
+      canReview: false,
+      reason: 'You have already reviewed this property',
+      reviewed: true,
+    };
+  }
+
+  const hasAppointment = await Appointment.findOne({
+    property: propertyId,
+    bookedBy: userId,
+    status: { $in: ['completed', 'confirmed'] },
+  }).select('_id status date time');
+
+  if (!hasAppointment) {
+    return {
+      canReview: false,
+      reason: 'You can only review a property after a confirmed or completed appointment',
+      reviewed: false,
+      appointmentFound: false,
+    };
+  }
+
+  return {
+    canReview: true,
+    reason: '',
+    reviewed: false,
+    appointmentFound: true,
+    appointmentStatus: hasAppointment.status,
+  };
+};
+
 
 /**
  * Get all reviews for a property (public)
