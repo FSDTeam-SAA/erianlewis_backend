@@ -3,6 +3,7 @@ import {
   getMyReviewsService,
   getSingleReviewService,
   createReviewService,
+  getReviewEligibilityService,
   getPropertyReviewsService,
   updateReviewService,
   deleteReviewService,
@@ -26,6 +27,17 @@ export const createReview = async (req, res, next) => {
       'You have already reviewed this property',
     ];
     if (clientErrors.includes(error.message)) return generateResponse(res, 400, false, error.message, null);
+    if (error.message === 'Property not found') return generateResponse(res, 404, false, error.message, null);
+    next(error);
+  }
+};
+
+export const getReviewEligibility = async (req, res, next) => {
+  try {
+    const data = await getReviewEligibilityService(req.user._id, req.params.propertyId);
+    return generateResponse(res, 200, true, 'Review eligibility fetched', data);
+  } catch (error) {
+    if (error.message === 'Property is required') return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'Property not found') return generateResponse(res, 404, false, error.message, null);
     next(error);
   }

@@ -2,6 +2,7 @@ import express from 'express';
 import { verifyToken, adminMiddleware } from '../../core/middlewares/authMiddleware.js';
 import {
   createReview,
+  getReviewEligibility,
   getPropertyReviews,
   getMyReviews,
   getSingleReview,
@@ -21,6 +22,7 @@ const router = express.Router();
 router.get('/property/:propertyId', getPropertyReviews);
 
 // User
+router.get('/eligibility/:propertyId', verifyToken, getReviewEligibility);
 router.post('/', verifyToken, createReview);
 router.get ('/my', verifyToken, getMyReviews);
 
