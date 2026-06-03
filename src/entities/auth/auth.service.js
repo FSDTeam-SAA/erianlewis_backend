@@ -11,6 +11,14 @@ import RoleType from '../../lib/types.js';
 const stripe = new Stripe(stripeSecretKey);
 const PAID_ROLES = [RoleType.LANDLORD, RoleType.AGENT];
 
+const sendVerificationOtpEmail = async ({ to, otp, subject }) => {
+  await sendEmail({
+    to,
+    subject,
+    html: verificationCodeTemplate(otp),
+  });
+};
+
 const sendSubscriptionPaymentConfirmationEmail = async ({
   user,
   plan,
@@ -78,11 +86,11 @@ export const registerUserService = async (payload) => {
     newUser.otpExpires = new Date(Date.now() + 10 * 60 * 1000);
     await newUser.save();
 
-    await sendEmail({
-      to:      email,
-      subject: 'Verify your email — OTP',
-      html:    `<p>Your OTP is <strong>${otp}</strong>. It expires in 10 minutes.</p>`,
-    });        // your existing helper
+    await sendVerificationOtpEmail({
+      to: email,
+      otp,
+      subject: 'Verify your email - OTP code',
+    });
 
     return {
       _id: newUser._id, firstName, lastName, email,
@@ -132,10 +140,10 @@ export const registerUserService = async (payload) => {
   newUser.otpExpires = new Date(Date.now() + 10 * 60 * 1000);
   await newUser.save();
 
-  await sendEmail({
-    to:      email,
-    subject: 'Verify your email — OTP',
-    html:    `<p>Your OTP is <strong>${otp}</strong>. It expires in 10 minutes.</p>`,
+  await sendVerificationOtpEmail({
+    to: email,
+    otp,
+    subject: 'Verify your email - OTP code',
   });
 
   // Create Stripe session
