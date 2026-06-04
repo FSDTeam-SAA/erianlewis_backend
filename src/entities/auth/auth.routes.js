@@ -14,6 +14,7 @@ import {
   completeGoogleRegister,
 } from './auth.controller.js';
 import { verifyToken } from '../../core/middlewares/authMiddleware.js';
+import { clientUrl } from '../../core/config/config.js';
 import passport from 'passport';
 
 const router = express.Router();
@@ -29,6 +30,19 @@ router.get(
 router.get(
   '/google/callback',
   (req, res, next) => {
+    if (req.query.error) {
+      const error = String(req.query.error);
+      const target = new URL('/sign-in', clientUrl);
+
+      if (error === 'access_denied') {
+        target.searchParams.set('googleCancelled', '1');
+      } else {
+        target.searchParams.set('googleError', '1');
+      }
+
+      return res.redirect(target.toString());
+    }
+
     if (!req.query.code) {
       return res.status(400).json({
         status: false,
