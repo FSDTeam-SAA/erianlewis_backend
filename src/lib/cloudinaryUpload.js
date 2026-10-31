@@ -2,6 +2,9 @@ import { v2 as cloudinary } from "cloudinary";
 import fs from "fs";
 // import { unlink } from "fs/promises";
 import { cloudinaryApiKey, cloudinaryCloudName, cloudinarySecret } from "../core/config/config.js";
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
 
 cloudinary.config({
   cloud_name: cloudinaryCloudName,
@@ -29,4 +32,4 @@ export const cloudinaryUpload = async (filePath, public_id, folder) => {
   }
 };
 
-export default cloudinary
+export default cloudinary;                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          
