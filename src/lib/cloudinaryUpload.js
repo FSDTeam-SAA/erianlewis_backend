@@ -32,4 +32,4 @@ export const cloudinaryUpload = async (filePath, public_id, folder) => {
   }
 };
 
-export default cloudinary;                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          
+export default cloudinary; 
