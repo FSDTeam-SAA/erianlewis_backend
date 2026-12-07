@@ -13,9 +13,6 @@ import errorHandler from './core/middlewares/errorMiddleware.js';
 import notFound from './core/middlewares/notFound.js';
 import { globalLimiter } from './lib/limit.js';
 import appRouter from './core/app/appRouter.js';
-import bodyParser from 'body-parser';
-import { stripeWebhook } from './entities/subscription/webhook.controller.js';
-import { applyPendingSubscriptionChanges } from './lib/Subscriptionexpiry.js';
 import passport from 'passport';
 import { requestContextMiddleware } from './lib/requestContext.js';
 import './lib/passport.js'; // ← IMPORT PASSPORT CONFIG (must be after passport import) 
@@ -43,8 +40,6 @@ app.use(xssClean());
 app.use(mongoSanitize());
 app.use(morgan('combined'));
 
-app.post('/api/v1/subscription/webhook', bodyParser.raw({ type: "*/*" }), stripeWebhook);
-
 app.use(express.json({ limit: '10000kb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -63,6 +58,5 @@ app.use(errorHandler);
 
 logger.info('Middleware stack initialized');
 
-if (process.env.NODE_ENV !== 'test') applyPendingSubscriptionChanges();
 
 export { app };

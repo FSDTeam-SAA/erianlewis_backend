@@ -47,7 +47,6 @@ export const getAllLandlords = async ({ page = 1, limit = 10, search, date }) =>
   const totalLandlords = await User.countDocuments(filter);
   const landlords = await User.find(filter)
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken")
-    .populate("subscription.planId", "name title price billingCycle maxProperties")
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(limit);
@@ -64,7 +63,6 @@ export const getAllAgents = async ({ page = 1, limit = 10, search, date }) => {
   const totalAgents = await User.countDocuments(filter);
   const agents = await User.find(filter)
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken")
-    .populate("subscription.planId", "name title price billingCycle maxProperties")
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(limit);
@@ -76,8 +74,7 @@ export const getAllAgents = async ({ page = 1, limit = 10, search, date }) => {
 // Get user by ID
 export const getUserById = async (userId) => {
   const user = await User.findById(userId)
-    .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken")
-    .populate("subscription.planId", "name title price billingCycle maxProperties displayFeatures");
+    .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
   if (!user) throw new Error('User not found');
   return user;
 };
@@ -136,8 +133,7 @@ export const deleteUser = async (userId, currentPassword) => {
 // Admin — get user by ID
 export const adminGetUserById = async (userId) => {
   const user = await User.findById(userId)
-    .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken")
-    .populate("subscription.planId", "name title price billingCycle maxProperties displayFeatures");
+    .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
   if (!user) throw new Error('User not found');
   return user;
 };
@@ -412,7 +408,6 @@ export const getAllAccountsService = async ({ page = 1, limit = 10, search, role
   const total = await User.countDocuments(filter);
   const accounts = await User.find(filter)
     .select('-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken')
-    .populate('subscription.planId', 'name title price billingCycle maxProperties')
     .populate('individual.operatingLocations', 'name')
     .populate('business.operatingLocations',   'name')
     .sort({ createdAt: -1 })

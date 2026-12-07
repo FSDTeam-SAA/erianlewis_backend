@@ -1,7 +1,6 @@
 import express from 'express';
 import {
   registerUser,
-  getRegistrationSession,
   loginUser,
   refreshAccessToken,
   forgetPassword,
@@ -18,6 +17,7 @@ import passport from 'passport';
 
 const router = express.Router();
 
+// Public registration: renters / buyers only
 router.post('/register',             registerUser);
 
 // ── Google OAuth ────────────────────────────────────────────────────────────
@@ -54,11 +54,10 @@ router.get(
   googleCallback
 );
 
-// ── Complete Google registration (role/plan step) ───────────────────────────
+// ── Complete Google registration (renter / buyer accounts only) ──────────────
 router.post('/register/complete-google', completeGoogleRegister);
 
 
-router.get('/registration-session',  getRegistrationSession);
 router.post('/login',                loginUser);
 router.post('/refresh-access-token', refreshAccessToken);
 router.post('/forget-password',      forgetPassword);

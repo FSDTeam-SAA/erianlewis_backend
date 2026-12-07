@@ -120,6 +120,45 @@ for output you can save to a file.
 | `node scripts/reportPendingPayment.js` | Accounts with `accountStatus: pending_payment` (id, email, name, role, plan, created). |
 | `node scripts/reportBusinessAgents.js` | `AGENT` accounts with `entityType: business`, with their listing counts (candidates to change to agency). |
 
+## M3 — No subscriptions, no self-registration
+
+Payments now happen outside the platform, and only renters / buyers can sign up themselves.
+
+### Removed (all return 404)
+| Endpoint | Was |
+|---|---|
+| `GET/POST/PUT/DELETE /plans/*` | Plan management |
+| `/subscription/*`, including `POST /subscription/webhook` | Stripe checkout, plan change, cancel, Stripe webhook |
+| `/billing/*` | Billing / revenue screens |
+| `GET /auth/registration-session` | Stripe checkout status after sign-up |
+| `GET /export/revenue` | Revenue CSV |
+
+The daily cron that moved expired subscriptions back to `pending_payment` is gone. Accounts
+are never moved to `pending_payment` automatically any more.
+
+### Changed
+- `POST /auth/register` and `POST /auth/register/complete-google` create `USER` (renter / buyer)
+  accounts only. A request with `role` `LANDLORD`, `AGENT`, `AGENCY`, `ADMIN` or `SUPER_ADMIN`
+  is refused with **403** "Only renter / buyer accounts can be registered. Landlords, agencies and
+  agents are added by the Alora team." No `entityType` or plan is accepted.
+- `POST /auth/register/complete-google` now returns `accessToken` + `refreshToken` (a normal
+  session) so the website can sign the renter in straight away.
+- `POST /auth/login` for a `pending_payment` account: **403** "Your account is not active yet.
+  Please contact support." (no Stripe link).
+- `POST /rental-properties`: the plan listing limit is removed. Landlords, agencies and agents
+  can add listings without a plan (see Decisions D3 in `docs/progress.md`).
+- Onboarding steps (`/onboarding/*`): only the renter steps `personal_information` and
+  `completion` are returned. Old role / entity / business-profile / plan steps stay in the database
+  but are hidden, and editing them returns 404 "Step not found".
+- `GET /command-centre`: `subscriptionBreakdown` and revenue fields removed; new `accounts`
+  object `{ total, tenants, landlords, agencies, agents }` and `accountsByIsland` (owner profiles per island).
+- `GET /export/accounts`: renters plus landlords / agencies / agents, deleted accounts left out,
+  subscription and plan columns removed.
+- User responses no longer populate `subscription.planId`.
+
+Data is not deleted: the `plans` collection and the users' `subscription`, `pendingPlan`,
+`stripeSessionId` and `stripeCheckoutUrl` fields stay in the database untouched.
+
 ## Environment variables
 
 | Variable | Project | Status | Purpose |
@@ -128,3 +167,5 @@ for output you can save to a file.
 | `TRUST_PROXY` | backend | new, optional | Set to `1` behind nginx so `req.ip` is the client's IP (rate limiter, activity log). |
 | `RATE_LIMIT_MAX` | backend | new, optional | Requests per IP per window, whole API (default `1000`). |
 | `RATE_LIMIT_WINDOW_MINUTES` | backend | new, optional | Rate-limit window in minutes (default `15`). |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | backend | no longer used (M3) | Stripe was removed; the variables can be deleted from `.env`. |
+| `NEXT_PUBLIC_API_BASE_URL` | website | existing | Backend API base URL, e.g. `http://localhost:5011/api/v1` locally. |

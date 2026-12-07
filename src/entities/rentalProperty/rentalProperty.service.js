@@ -5,11 +5,10 @@ import Category from "../category/category.model.js";
 import Island from "../island/island.model.js";
 import { createPaginationInfo } from "../../lib/pagination.js";
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
-import RoleType, { isAdminRole } from "../../lib/types.js";
+import { isAdminRole } from "../../lib/types.js";
 import { buildUsdPriceRange } from "../../lib/exchangeRates.js";
 
 const CLOUDINARY_FOLDER = "rental-properties";
-const PAID_ROLES = [RoleType.LANDLORD, RoleType.AGENT];
 
 const buildSearchFilter = async (search, date) => {
   const filter = {};
@@ -147,31 +146,8 @@ export const createRentalProperty = async (payload, files, userId) => {
   buildGeoFromLatLng(payload);
 
   /** ✅ User Validation */
-  const user = await User.findById(userId).populate("subscription.planId");
-
+  const user = await User.findById(userId);
   if (!user) throw new Error("User not found");
-
-  /** ✅ Subscription Check */
-  if (PAID_ROLES.includes(user.role)) {
-    const plan = user.subscription?.planId;
-
-    if (!plan)
-      throw new Error(
-        "No active plan found. Please subscribe to a plan first"
-      );
-
-    if (plan.maxProperties !== null) {
-      const currentCount = await RentalProperty.countDocuments({
-        createdBy: userId,
-      });
-
-      if (currentCount >= plan.maxProperties) {
-        throw new Error(
-          `Property limit reached. Your ${plan.name} plan allows up to ${plan.maxProperties} properties. Please upgrade your plan to add more.`
-        );
-      }
-    }
-  }
 
   /** ✅ Upload Photos */
   const photos = await uploadPhotos(files);

@@ -2,78 +2,51 @@ import User from '../auth/auth.model.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
 import AuditLog from '../auditLog/auditLog.model.js';
 import SecurityFlag from '../securityFlag/securityFlag.model.js';
-import Plan from '../plan/plan.model.js';
 import Island from '../island/island.model.js';
-import RoleType from '../../lib/types.js';
+import RoleType, { OWNER_ROLES } from '../../lib/types.js';
 
+// Platform overview for the admin dashboard home page.
+// There are no plans, subscriptions or revenue on the platform any more
+// (payments happen outside it), so none are reported here.
+const NOT_DELETED = { deletedAt: null };
 
 export const getCommandCentreService = async () => {
   const [
-    totalAccounts,
-    totalLandlords,
-    totalAgents,
     totalTenants,
+    totalLandlords,
+    totalAgencies,
+    totalAgents,
     totalListings,
     activeListings,
-    totalPlans,
     totalIslands,
     totalSecurityFlags,
     unresolvedFlags,
-    activeSubscriptions,
-    estimatedRevenue,
     recentActivity,
-    subscriptionBreakdown,
     listingsByIsland,
     accountsByIsland,
   ] = await Promise.all([
-
     // accounts
-    User.countDocuments({ role: { $in: [RoleType.USER, RoleType.LANDLORD, RoleType.AGENT] } }),
-    User.countDocuments({ role: RoleType.LANDLORD }),
-    User.countDocuments({ role: RoleType.AGENT }),
-    User.countDocuments({ role: RoleType.USER }),
+    User.countDocuments({ ...NOT_DELETED, role: RoleType.USER }),
+    User.countDocuments({ ...NOT_DELETED, role: RoleType.LANDLORD }),
+    User.countDocuments({ ...NOT_DELETED, role: RoleType.AGENCY }),
+    User.countDocuments({ ...NOT_DELETED, role: RoleType.AGENT }),
 
     // listings
     RentalProperty.countDocuments(),
     RentalProperty.countDocuments({ status: 'active' }),
 
-    // plans & islands
-    Plan.countDocuments(),
+    // islands
     Island.countDocuments(),
 
     // security
     SecurityFlag.countDocuments(),
     SecurityFlag.countDocuments({ resolved: false }),
 
-    // subscriptions
-    User.countDocuments({
-      role: { $in: [RoleType.LANDLORD, RoleType.AGENT] },
-      hasActiveSubscription: true,
-    }),
-
-    // estimated monthly revenue — sum plan price of active subscribers
-    User.aggregate([
-      { $match: { hasActiveSubscription: true, 'subscription.planId': { $ne: null } } },
-      { $lookup: { from: 'plans', localField: 'subscription.planId', foreignField: '_id', as: 'plan' } },
-      { $unwind: '$plan' },
-      { $group: { _id: null, total: { $sum: '$plan.price' } } },
-    ]),
-
-    // recent activity — last 10 audit logs
+    // recent activity — last 10 activity log entries (shown to the super admin only)
     AuditLog.find()
       .populate('actor.userId', 'firstName lastName email')
       .sort({ createdAt: -1 })
       .limit(10),
-
-    // subscription breakdown per plan
-    User.aggregate([
-      { $match: { role: { $in: [RoleType.LANDLORD, RoleType.AGENT] }, 'subscription.planId': { $ne: null } } },
-      { $group: { _id: '$subscription.planId', count: { $sum: 1 } } },
-      { $lookup: { from: 'plans', localField: '_id', foreignField: '_id', as: 'plan' } },
-      { $unwind: { path: '$plan', preserveNullAndEmptyArrays: true } },
-      { $project: { planName: '$plan.name', planTitle: '$plan.title', price: '$plan.price', billingCycle: '$plan.billingCycle', count: 1 } },
-      { $sort: { count: -1 } },
-    ]),
 
     // listings by island
     RentalProperty.aggregate([
@@ -85,9 +58,9 @@ export const getCommandCentreService = async () => {
       { $sort: { count: -1 } },
     ]),
 
-    // accounts by island (landlords/agents operating locations)
+    // owner profiles (landlords, agencies, agents) by operating island
     User.aggregate([
-      { $match: { role: { $in: [RoleType.LANDLORD, RoleType.AGENT] } } },
+      { $match: { ...NOT_DELETED, role: { $in: OWNER_ROLES } } },
       {
         $project: {
           locations: {
@@ -102,33 +75,32 @@ export const getCommandCentreService = async () => {
       { $group: { _id: '$locations', count: { $sum: 1 } } },
       { $lookup: { from: 'islands', localField: '_id', foreignField: '_id', as: 'island' } },
       { $unwind: { path: '$island', preserveNullAndEmptyArrays: true } },
-      { $project: { islandName: '$island.name', count: 1 } },
+      { $project: { islandName: { $ifNull: ['$island.name', 'Unknown'] }, count: 1 } },
       { $sort: { count: -1 } },
     ]),
   ]);
+
+  const totalAccounts = totalTenants + totalLandlords + totalAgencies + totalAgents;
 
   return {
     summary: {
       totalAccounts,
       totalListings,
-      totalPlans,
-      totalLocations:              totalIslands,
+      totalLocations:          totalIslands,
       totalSecurityFlags,
-      unresolvedSecurityFlags:     unresolvedFlags,
-      activeSubscriptions,
-      estimatedMonthlyRevenue:     estimatedRevenue[0]?.total || 0,
+      unresolvedSecurityFlags: unresolvedFlags,
     },
     accounts: {
       total:     totalAccounts,
       tenants:   totalTenants,
       landlords: totalLandlords,
+      agencies:  totalAgencies,
       agents:    totalAgents,
     },
     listings: {
       total:  totalListings,
       active: activeListings,
     },
-    subscriptionBreakdown,
     listingsByIsland,
     accountsByIsland,
     recentActivity,

@@ -83,8 +83,9 @@ const UserSchema = new mongoose.Schema(
     individual: { type: IndividualSchema, default: null },
     business:   { type: BusinessSchema,   default: null },
 
-    // pending_payment = registered, stripe not yet completed
-    // active          = stripe payment confirmed, can login
+    // pending_payment = registered under the old paid sign-up and never paid (kept as is;
+    //                   an admin activates it manually). No new accounts get this status.
+    // active          = can log in
     // null            = USER (no payment needed)
     accountStatus: {
       type: String,

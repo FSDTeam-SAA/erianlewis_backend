@@ -1,17 +1,17 @@
 import User from '../auth/auth.model.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
 import AuditLog from '../auditLog/auditLog.model.js';
-import RoleType from '../../lib/types.js';
+import RoleType, { OWNER_ROLES } from '../../lib/types.js';
 import { createAuditLog } from '../auditLog/auditLog.helper.js';
 
 
 // ─── EXPORT ALL ACCOUNTS ─────────────────────
 export const exportAccountsService = async (adminId, adminEmail) => {
   const users = await User.find({
-    role: { $in: [RoleType.USER, RoleType.LANDLORD, RoleType.AGENT] },
+    role: { $in: [RoleType.USER, ...OWNER_ROLES] },
+    deletedAt: null,
   })
-    .select('firstName lastName email phone role accountStatus hasActiveSubscription subscription individual business createdAt')
-    .populate('subscription.planId', 'name title price billingCycle')
+    .select('firstName lastName email phone role accountStatus entityType individual business createdAt')
     .populate('individual.operatingLocations', 'name')
     .populate('business.operatingLocations', 'name')
     .sort({ createdAt: -1 });
@@ -43,30 +43,6 @@ export const exportListingsService = async (adminId, adminEmail) => {
   });
 
   return listings;
-};
-
-
-// ─── EXPORT REVENUE DATA ─────────────────────
-export const exportRevenueService = async (adminId, adminEmail) => {
-  const users = await User.find({
-    role: { $in: [RoleType.LANDLORD, RoleType.AGENT] },
-    hasActiveSubscription: true,
-    'subscription.planId': { $ne: null },
-  })
-    .select('firstName lastName email role subscription hasActiveSubscription subscriptionExpireDate createdAt')
-    .populate('subscription.planId', 'name title price billingCycle')
-    .sort({ 'subscription.startDate': -1 });
-
-  const totalRevenue = users.reduce((sum, u) => sum + (u.subscription?.planId?.price || 0), 0);
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'data_export',
-    entity:  { type: 'platform_config', id: null, label: 'Revenue Data Export' },
-    details: { count: users.length, totalRevenue },
-  });
-
-  return { totalRevenue, subscriptions: users };
 };
 
 

@@ -53,3 +53,8 @@ ever turned off in production, create them with `AuditLog.syncIndexes()`.
 No new fields. Admin deactivation uses the existing `accountStatus` (`suspended`) and soft
 delete uses `deletedAt` from M0. `pending_payment` accounts are not changed by any migration:
 list them with `node scripts/reportPendingPayment.js` and activate them one by one from the dashboard.
+
+### M3 — no migration needed
+Subscriptions and self-registration were removed from the code only. The `plans` collection and
+every user's subscription / Stripe fields are kept as they are. No account status is changed:
+`pending_payment` accounts stay that way until an admin activates them.
