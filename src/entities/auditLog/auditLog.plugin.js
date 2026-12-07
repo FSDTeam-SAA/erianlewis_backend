@@ -12,6 +12,8 @@ import { isAdminRole } from '../../lib/types.js';
  *     label:      (doc) => doc.title,           // human-readable name
  *     ignore:     ['views'],                    // fields never logged
  *     redact:     ['password'],                 // logged as changed, value hidden
+ *     maxValueLength: 2000,                       // longer text is stored shortened
+ *     softDeleteField: 'deletedAt',               // setting it is logged as a delete
  *   });
  *
  * Only actions by an authenticated ADMIN / SUPER_ADMIN (from the request
@@ -23,6 +25,7 @@ import { isAdminRole } from '../../lib/types.js';
 const REDACTED = '[redacted]';
 const ALWAYS_IGNORED = ['_id', '__v', 'createdAt', 'updatedAt'];
 const MAX_DOCS_PER_QUERY = 1000;
+const DEFAULT_MAX_VALUE_LENGTH = 2000;
 
 // ── value helpers ───────────────────────────────────────────────────────────
 
@@ -47,6 +50,21 @@ const flatten = (obj, prefix = '', out = {}) => {
   }
   return out;
 };
+
+// Long text (e.g. legal documents) is compared in full but stored shortened,
+// so one entry cannot grow past MongoDB's document size limit.
+const shorten = (value, max) => {
+  if (typeof value === 'string' && value.length > max) {
+    return `${value.slice(0, max)}… [${value.length} characters, shortened]`;
+  }
+  if (Array.isArray(value)) {
+    const json = JSON.stringify(value);
+    if (json.length > max) return `${json.slice(0, max)}… [list shortened]`;
+  }
+  return value;
+};
+const shortenAll = (obj, max) =>
+  obj ? Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, shorten(v, max)])) : obj;
 
 const matchesPath = (path, list) => list.some((p) => path === p || path.startsWith(`${p}.`));
 
@@ -110,6 +128,8 @@ export default function auditPlugin(schema, options = {}) {
     label: options.label || ((doc) => String(doc?._id ?? '')),
     ignore: [...ALWAYS_IGNORED, ...(options.ignore || [])],
     redact: options.redact || [],
+    maxValueLength: options.maxValueLength || DEFAULT_MAX_VALUE_LENGTH,
+    softDeleteField: options.softDeleteField || null,
   };
 
   const resolveType = (doc) =>
@@ -130,10 +150,10 @@ export default function auditPlugin(schema, options = {}) {
           id: rawDoc?._id ?? null,
           label: String(config.label(rawDoc) ?? '').slice(0, 200),
         },
-        summary: summarize(action, extra.changedFields || []),
+        summary: extra.summary || summarize(action, extra.changedFields || []),
         changedFields: extra.changedFields,
-        before: extra.before,
-        after: extra.after,
+        before: shortenAll(extra.before, config.maxValueLength),
+        after: shortenAll(extra.after, config.maxValueLength),
         ip: ctx.ip,
         userAgent: ctx.userAgent ? String(ctx.userAgent).slice(0, 300) : null,
       });
@@ -160,6 +180,17 @@ export default function auditPlugin(schema, options = {}) {
       }
     }
     if (diff.changedFields.length === 0) return; // only ignored fields changed (e.g. views, sessions)
+
+    // Setting the soft-delete field is recorded as a delete (the record itself is kept).
+    const sd = config.softDeleteField;
+    if (sd && diff.changedFields.includes(sd)) {
+      if (diff.before[sd] == null && diff.after[sd] != null) {
+        return write(ctx, 'delete', rawAfter, { ...diff, summary: 'Deleted (record kept, can be restored)' });
+      }
+      if (diff.before[sd] != null && diff.after[sd] == null) {
+        return write(ctx, 'update', rawAfter, { ...diff, summary: 'Restored' });
+      }
+    }
     await write(ctx, 'update', rawAfter, diff);
   };
 

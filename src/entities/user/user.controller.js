@@ -22,12 +22,14 @@ import {
   getAllAccountsService,
   suspendUserService,
   unsuspendUserService,
+  activateUserService,
 } from "./user.service.js";
 
 // Maps admin user-management errors to HTTP status codes.
 const adminUserErrorStatus = (error) => {
   const message = error?.message || "";
   if (message === "User not found") return 404;
+  if (message === "Account is already active") return 400;
   if (message.startsWith("Admin accounts can only")) return 403;
   if (
     message === "Email already in use" ||
@@ -283,6 +285,19 @@ export const unsuspendUserController = async (req, res, next) => {
   } catch (error) {
     if (error.message === 'User not found')         return generateResponse(res, 404, false, error.message, null);
     if (error.message === 'User is not suspended')  return generateResponse(res, 400, false, error.message, null);
+    next(error);
+  }
+};
+
+
+// Admin — activate a pending_payment or suspended account
+export const activateUserController = async (req, res, next) => {
+  try {
+    const data = await activateUserService(req.params.id);
+    return generateResponse(res, 200, true, 'Account activated', data);
+  } catch (error) {
+    const status = adminUserErrorStatus(error);
+    if (status !== 500) return generateResponse(res, status, false, error.message, null);
     next(error);
   }
 };

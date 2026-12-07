@@ -193,6 +193,7 @@ UserSchema.plugin(auditPlugin, {
   label: (doc) => doc?.email || [doc?.firstName, doc?.lastName].filter(Boolean).join(' '),
   ignore: ['sessions', 'refreshToken', 'otp', 'otpExpires', 'otpVerified', 'resetExpires', 'searchUsage'],
   redact: ['password'],
+  softDeleteField: 'deletedAt',
 });
 
 const User = mongoose.models.User || mongoose.model('User', UserSchema);

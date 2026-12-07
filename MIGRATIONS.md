@@ -48,3 +48,8 @@ The activity log adds optional fields to `auditlogs` (`summary`, `changedFields`
 are. Its new indexes (`createdAt`, `actor.userId`, `entity.type`, `entity.id`, `action`)
 are created by Mongoose when the app starts (`autoIndex`, the default). If `autoIndex` is
 ever turned off in production, create them with `AuditLog.syncIndexes()`.
+
+### M1b, M2 — no migration needed
+No new fields. Admin deactivation uses the existing `accountStatus` (`suspended`) and soft
+delete uses `deletedAt` from M0. `pending_payment` accounts are not changed by any migration:
+list them with `node scripts/reportPendingPayment.js` and activate them one by one from the dashboard.

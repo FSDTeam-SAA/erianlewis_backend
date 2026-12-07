@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import auditPlugin from '../auditLog/auditLog.plugin.js';
 
 const IslandSchema = new mongoose.Schema(
   {
@@ -11,6 +12,9 @@ const IslandSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// Activity log: record every admin create / update / delete.
+IslandSchema.plugin(auditPlugin, { entityType: 'island', label: (doc) => doc?.name || '' });
 
 const Island = mongoose.models.Island || mongoose.model('Island', IslandSchema);
 

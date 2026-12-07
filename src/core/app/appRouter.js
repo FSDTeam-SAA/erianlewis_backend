@@ -21,6 +21,7 @@ import ownerDashboardRoutes   from "../../entities/ownerDashboard/ownerDashboard
 import savedSearchRoutes      from "../../entities/savedSearch/savedSearch.routes.js";
 import favoriteRoutes         from "../../entities/favorite/favorite.routes.js";
 import dataExportRoutes       from "../../entities/dataExport/dataExport.routes.js";
+import adminAccountRoutes     from "../../entities/adminAccount/adminAccount.routes.js";
 
 
 const router = express.Router();
@@ -39,6 +40,7 @@ router.use("/v1/settings",settingsRoutes);
 router.use("/v1/onboarding", onboardingRoutes);
 router.use("/v1/communication-logs",  communicationLogRoutes);
 router.use("/v1/audit-logs",  auditLogRoutes);
+router.use("/v1/admins",      adminAccountRoutes);
 router.use("/v1/categories", categoryRoutes);
 router.use("/v1/dashboard",  dashboardRoutes);
 router.use("/v1/command-centre", commandCentreRoutes);

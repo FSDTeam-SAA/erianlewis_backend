@@ -1,6 +1,5 @@
 import Review from './review.model.js';
 import Appointment from '../appointment/appointment.model.js';
-import { createAuditLog } from '../auditLog/auditLog.helper.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
 
@@ -195,19 +194,12 @@ export const adminGetAllReviewsService = async ({ page = 1, limit = 10, status, 
 /**
  * Admin — toggle review visibility (hide / unhide)
  */
-export const toggleReviewStatusService = async (reviewId, adminId, adminEmail) => {
+export const toggleReviewStatusService = async (reviewId) => {
   const review = await Review.findById(reviewId);
   if (!review) throw new Error('Review not found');
 
   review.status = review.status === 'visible' ? 'hidden' : 'visible';
   await review.save();
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  review.status === 'hidden' ? 'review_hidden' : 'review_visible',
-    entity:  { type: 'review', id: reviewId, label: '' },
-    details: { newStatus: review.status },
-  });
 
   return review;
 };
@@ -216,17 +208,10 @@ export const toggleReviewStatusService = async (reviewId, adminId, adminEmail) =
 /**
  * Admin — delete any review
  */
-export const adminDeleteReviewService = async (reviewId, adminId, adminEmail) => {
+export const adminDeleteReviewService = async (reviewId) => {
   const review = await Review.findById(reviewId);
   if (!review) throw new Error('Review not found');
   await Review.findByIdAndDelete(reviewId);
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'inquiry_deleted',
-    entity:  { type: 'review', id: reviewId, label: '' },
-    details: {},
-  });
 
   return true;
 };

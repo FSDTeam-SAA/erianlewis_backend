@@ -89,7 +89,7 @@ export const adminGetAllReviews = async (req, res, next) => {
 
 export const toggleReviewStatus = async (req, res, next) => {
   try {
-    const data = await toggleReviewStatusService(req.params.id, req.user._id, req.user.email);
+    const data = await toggleReviewStatusService(req.params.id);
     return generateResponse(res, 200, true, `Review is now ${data.status}`, data);
   } catch (error) {
     if (error.message === 'Review not found') return generateResponse(res, 404, false, error.message, null);
@@ -100,7 +100,7 @@ export const toggleReviewStatus = async (req, res, next) => {
 
 export const adminDeleteReview = async (req, res, next) => {
   try {
-    await adminDeleteReviewService(req.params.id, req.user._id, req.user.email);
+    await adminDeleteReviewService(req.params.id);
     return generateResponse(res, 200, true, 'Review deleted', null);
   } catch (error) {
     if (error.message === 'Review not found') return generateResponse(res, 404, false, error.message, null);

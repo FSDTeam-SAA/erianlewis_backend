@@ -26,6 +26,7 @@ export const getAllUsers = async ({ page = 1, limit = 10, search, date }) => {
 export const getAllAdmins = async ({ page = 1, limit = 10, search, date }) => {
   const filter = createFilter(search, date);
   filter.role = { $in: ADMIN_ROLES };
+  filter.deletedAt = null;
 
   const totalAdmins = await User.countDocuments(filter);
   const admins = await User.find(filter)
@@ -433,6 +434,21 @@ export const suspendUserService = async (userId) => {
   await user.save({ validateBeforeSave: false });
 
   return user;
+};
+
+
+// Admin — Activate an account that is waiting for payment or suspended.
+// Never runs automatically: an admin decides account by account.
+export const activateUserService = async (userId) => {
+  const user = await User.findOne({ _id: userId, deletedAt: null });
+  if (!user) throw new Error('User not found');
+  if (isAdminRole(user.role)) throw new Error('Admin accounts can only be changed from admin management');
+  if (!['pending_payment', 'suspended'].includes(user.accountStatus)) throw new Error('Account is already active');
+
+  user.accountStatus = 'active';
+  await user.save({ validateBeforeSave: false });
+
+  return User.findById(userId).select('-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken');
 };
 
 

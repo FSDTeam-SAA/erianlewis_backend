@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import auditPlugin from '../auditLog/auditLog.plugin.js';
 
 const ReviewSchema = new mongoose.Schema({
   property: { type: mongoose.Schema.Types.ObjectId, ref: 'RentalProperty', required: true },
@@ -17,6 +18,15 @@ const ReviewSchema = new mongoose.Schema({
 
 // one review per user per property
 ReviewSchema.index({ property: 1, user: 1 }, { unique: true });
+
+// Activity log: record every admin create / update / delete (moderation).
+ReviewSchema.plugin(auditPlugin, {
+  entityType: 'review',
+  label: (doc) => {
+    const comment = String(doc?.comment || '').trim();
+    return `${doc?.rating ?? '?'}★${comment ? ` — ${comment.slice(0, 80)}` : ''}`;
+  },
+});
 
 const Review = mongoose.model('Review', ReviewSchema);
 export default Review;

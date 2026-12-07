@@ -32,7 +32,7 @@ export const AUDIT_ENTITY_TYPES = Object.freeze([
   // accounts, by role of the affected account
   'user', 'landlord', 'agency', 'agent', 'admin',
   'property',
-  'platform_config', 'security_flag', 'legal_documents', 'plan', 'island', 'review', 'inquiry',
+  'platform_config', 'security_flag', 'legal_documents', 'plan', 'island', 'category', 'review', 'inquiry',
 ]);
 
 const AuditLogSchema = new mongoose.Schema({

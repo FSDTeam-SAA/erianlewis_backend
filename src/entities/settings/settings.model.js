@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import auditPlugin from '../auditLog/auditLog.plugin.js';
 
 const SettingsSchema = new mongoose.Schema({
   singleton: { type: Boolean, default: true, unique: true },
@@ -50,6 +51,13 @@ const SettingsSchema = new mongoose.Schema({
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 
 }, { timestamps: true });
+
+// Activity log: record every admin change to platform settings and legal documents.
+SettingsSchema.plugin(auditPlugin, {
+  entityType: 'platform_config',
+  label: () => 'Platform settings',
+  ignore: ['singleton', 'updatedBy'],
+});
 
 const Settings = mongoose.model('Settings', SettingsSchema);
 export default Settings;

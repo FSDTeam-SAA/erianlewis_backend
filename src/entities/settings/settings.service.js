@@ -1,6 +1,5 @@
 import Settings from './settings.model.js';
 import cloudinary, { cloudinaryUpload } from '../../lib/cloudinaryUpload.js';
-import { createAuditLog } from '../auditLog/auditLog.helper.js';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -42,13 +41,6 @@ const assertValidSection = (section) => {
   }
 };
 
-const auditLog = (adminId, action, section) =>
-  createAuditLog({
-    actor:   { userId: adminId, email: '', role: 'ADMIN' },
-    action,
-    entity:  { type: 'platform_config', id: null, label: section },
-    details: { section },
-  });
 
 // ─── Shared section upsert logic ──────────────────────────────────────────────
 
@@ -145,7 +137,6 @@ export const upsertSettingsService = async (adminId, body, files) => {
 
   doc.updatedBy = adminId;
   await doc.save();
-  await auditLog(adminId, 'config_upserted', 'all');
 
   return doc.populate('updatedBy', 'firstName lastName email');
 };
@@ -159,7 +150,6 @@ export const upsertSettingsSectionService = async (adminId, section, body, files
 
   doc.updatedBy = adminId;
   await doc.save();
-  await auditLog(adminId, 'config_upserted', section);
 
   return doc[section];
 };
@@ -179,7 +169,6 @@ export const deleteSettingsSectionService = async (adminId, section) => {
   doc.markModified(section);
   doc.updatedBy = adminId;
   await doc.save();
-  await auditLog(adminId, 'config_deleted', section);
 
   return { message: `Section "${section}" has been reset to defaults.` };
 };

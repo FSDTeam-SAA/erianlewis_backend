@@ -56,7 +56,69 @@ action names (e.g. `account_suspended`) and `details`.
 | `GET /export/audit-logs` | Super admin only. |
 | `GET /command-centre` | `recentActivity` is empty unless the caller is the super admin. |
 | `PUT /user/:id/suspend`, `/unsuspend`, `DELETE /user/:id`, listing disable/enable/delete and bulk actions | Now logged as `update` / `delete` with field-level values (previously `account_suspended` etc. without values; bulk actions were not logged at all because of an id-casting bug). |
-| All helper-based entries (exports, islands, reviews, security flags, settings, plans) | Record the real admin identity, role and IP from the request (were hard-coded to role `ADMIN`). |
+| All helper-based entries (exports, security flags, plans) | Record the real admin identity, role and IP from the request (were hard-coded to role `ADMIN`). |
+
+### M1b — more entities logged field by field
+Islands, categories, reviews and platform settings now use the same plugin, so every admin
+create / update / delete on them is recorded with `changedFields` and before/after values:
+
+| Entity (`entity.type`) | Endpoints covered |
+|---|---|
+| `island` | `POST /islands`, `PUT /islands/:id`, `DELETE /islands/:id` |
+| `category` (new type) | `POST /categories/admin`, `PUT /categories/admin/:id`, `DELETE /categories/admin/:id` |
+| `review` | `PATCH`/`PUT /reviews/:id/toggle`, `DELETE /reviews/admin/:id`, `PUT /reviews/bulk/hide`, `PUT /reviews/bulk/unhide`, `DELETE /reviews/bulk/delete` (one entry per review) |
+| `platform_config` | `PUT /settings`, `PUT /settings/:section`, `DELETE /settings/:section` (e.g. `termsOfService.content`, `contactSupport.phoneNumbers`) |
+
+- Renters writing or editing their own reviews are not logged (only admin actions are).
+- Text values longer than 2,000 characters (e.g. legal documents) are stored in the log
+  shortened, with their full length noted; the saved setting itself is not changed.
+- The old island/review helper entries (`island_created`, `review_hidden`, …) are replaced by
+  `create` / `update` / `delete`. The old settings entries never saved (they used action names
+  the log did not accept); settings changes are now recorded for the first time.
+- No API request or response shapes change.
+
+## M2 — Admin accounts
+
+### New (super admin only — `ADMIN` gets 403)
+| Endpoint | Description |
+|---|---|
+| `GET /admins` | Admin team list. Query: `search`, `role` (`ADMIN`/`SUPER_ADMIN`), `status` (`active`/`deactivated`), `page`, `limit` (max 100). Each item: `_id`, `firstName`, `lastName`, `email`, `phone`, `role`, `status`, `activeSessions`, `lastActiveAt`, `createdAt`. Deleted admins are not listed. |
+| `POST /admins` | Create an admin: `firstName`, `lastName`, `email`, `password` (min 8), `role` (default `ADMIN`), optional `phone`. Returns 201. Email already used (any letter case) → 409 `Email already in use`; used by a deleted account → 409 `This email belongs to a deleted account`. |
+| `GET /admins/:id` | One admin. |
+| `PUT /admins/:id` | Edit `firstName`, `lastName`, `email`, `phone`, `role`; other fields are ignored. A role change ends that admin's sessions. |
+| `PUT /admins/:id/deactivate` | Blocks sign-in (`accountStatus: suspended`) and ends all their sessions immediately. |
+| `PUT /admins/:id/activate` | Allows sign-in again. |
+| `PUT /admins/:id/reset-password` | Body `{ "password": "..." }` (min 8). Ends all their sessions. |
+| `DELETE /admins/:id` | Soft delete: `deletedAt` is set and the record is kept (the activity log still shows the name); sign-in is blocked and sessions end. |
+
+Rules: a super admin cannot deactivate, delete or change the role of their own account, and the
+last active super admin can never be deactivated, deleted or demoted (400). Other errors: 400 for
+invalid input, 404 for an unknown id or an account that is not an admin.
+
+| Endpoint | Access | Description |
+|---|---|---|
+| `PUT /user/:id/activate` | admin | Sets a `pending_payment` or `suspended` account to `active`. Never runs automatically. Already active → 400; admin accounts → 403. (The dashboard's Activate button called `/unsuspend`, which failed for `pending_payment` accounts.) |
+
+### Changed
+| Endpoint | Change |
+|---|---|
+| `GET /user/all-admins` | Excludes soft-deleted admins. |
+| All endpoints (rate limit) | The per-IP limit is now `RATE_LIMIT_MAX` requests per `RATE_LIMIT_WINDOW_MINUTES` (default 1000 per 15 minutes; it was a fixed 100, which one dashboard session used up). Responses carry the standard `RateLimit-*` headers. |
+
+Activity log: a soft delete (setting `deletedAt`) is recorded as `delete` with the summary
+"Deleted (record kept, can be restored)". Creating an admin is recorded as `create`; edits,
+deactivation, activation and password resets as `update` (the password value is hidden).
+
+### Report scripts (read-only)
+Run from `erianlewis_backend/`. They read `MONGO_URI` and print the database host first. They only
+run read queries. For any database other than `localhost`/`127.0.0.1` they refuse to run unless
+`--allow-remote` is given, so a remote database is never read by accident. Add `--csv` or `--json`
+for output you can save to a file.
+
+| Script | Lists |
+|---|---|
+| `node scripts/reportPendingPayment.js` | Accounts with `accountStatus: pending_payment` (id, email, name, role, plan, created). |
+| `node scripts/reportBusinessAgents.js` | `AGENT` accounts with `entityType: business`, with their listing counts (candidates to change to agency). |
 
 ## Environment variables
 
@@ -64,3 +126,5 @@ action names (e.g. `account_suspended`) and `details`.
 |---|---|---|---|
 | `SUPER_ADMIN_EMAIL` | backend | new (migration only) | Email of the existing admin to promote to `SUPER_ADMIN`. |
 | `TRUST_PROXY` | backend | new, optional | Set to `1` behind nginx so `req.ip` is the client's IP (rate limiter, activity log). |
+| `RATE_LIMIT_MAX` | backend | new, optional | Requests per IP per window, whole API (default `1000`). |
+| `RATE_LIMIT_WINDOW_MINUTES` | backend | new, optional | Rate-limit window in minutes (default `15`). |
