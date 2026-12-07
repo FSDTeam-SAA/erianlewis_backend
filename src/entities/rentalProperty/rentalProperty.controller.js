@@ -1,5 +1,5 @@
 import { generateResponse } from "../../lib/responseFormate.js";
-import RoleType from "../../lib/types.js";
+import { isOwnerRole } from "../../lib/types.js";
 import {
   createRentalProperty,
   deleteRentalProperty,
@@ -77,24 +77,21 @@ export const getAllRentalPropertiesController = async (req, res) => {
     const {
       page, limit, search, date, island, status,
       type, listingType, minPrice, maxPrice, bedrooms,
-      bathrooms, petFriendly, amenities, filterCurrency,
+      bathrooms, petFriendly, amenities, filterCurrency, owner,
     } = req.query;
 
     const user = req.user; // set by optionalAuth — undefined if guest
 
-    // LANDLORD / AGENT -> only their own listings
+    // LANDLORD / AGENCY / AGENT -> only their own listings
     // ADMIN / USER / guest -> all listings
-    const userId =
-      user && [RoleType.LANDLORD, RoleType.AGENT].includes(user.role)
-        ? user._id
-        : undefined;
+    const userId = user && isOwnerRole(user.role) ? user._id : undefined;
 
     const userRole = user?.role;
 
     const data = await getAllRentalProperties({
       page, limit, search, date, userId, island, status,
       type, listingType, minPrice, maxPrice, bedrooms,
-      bathrooms, petFriendly, amenities, filterCurrency, userRole,
+      bathrooms, petFriendly, amenities, filterCurrency, userRole, owner,
     });
     generateResponse(res, 200, true, "Rental properties fetched successfully, cii/cd", data);
   } catch (error) {
@@ -209,14 +206,12 @@ export const getRentalPropertiesForMapController = async (req, res) => {
       bathrooms,
       petFriendly,
       amenities,
+      owner,
     } = req.query;
 
     const user = req.user;
 
-    const userId =
-      user && [RoleType.LANDLORD, RoleType.AGENT].includes(user.role)
-        ? user._id
-        : undefined;
+    const userId = user && isOwnerRole(user.role) ? user._id : undefined;
 
     const data = await getRentalPropertiesForMap({
       search,
@@ -233,6 +228,7 @@ export const getRentalPropertiesForMapController = async (req, res) => {
       bathrooms,
       petFriendly,
       amenities,
+      owner,
     });
 
     generateResponse(res, 200, true, "Map pins fetched successfully", data);

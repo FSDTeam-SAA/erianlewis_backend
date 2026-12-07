@@ -159,6 +159,54 @@ are never moved to `pending_payment` automatically any more.
 Data is not deleted: the `plans` collection and the users' `subscription`, `pendingPlan`,
 `stripeSessionId` and `stripeCheckoutUrl` fields stay in the database untouched.
 
+## M4 — Owner profiles (landlords, agencies, agents)
+
+### New `User` fields
+| Field | For | Meaning |
+|---|---|---|
+| `slug` | AGENCY, AGENT | Public page address (`/agencies/:slug`, `/agents/:slug`). Unique when set. |
+| `badge` | all owners | Short recognition label shown on the website (max 40 chars). |
+| `pricingTier` | all owners | `basic` / `standard` / `premium` or `null`. Stored label only. The list lives in `src/lib/ownerProfile.js` (`PRICING_TIERS`). |
+| `websiteUrl` | all owners | The owner's own website, http(s) only. |
+| `logo` | all owners | Logo image URL (http(s)). |
+| `agencyId` | AGENT | The agency the agent works for, or `null`. |
+
+### New — admin (`ADMIN` and `SUPER_ADMIN`; others 401/403)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/owner-profiles/options` | `{ roles, publicProfileRoles, pricingTiers: [{ value, label }] }` |
+| GET | `/owner-profiles` | Query: `role` (LANDLORD/AGENCY/AGENT), `search`, `agencyId`, `island`, `pricingTier`, `status` (active/suspended/pending_payment), `page`, `limit` (max 200). Returns `{ profiles, paginationInfo }`; each profile has `displayName`, `agency`, `islands`, `listingCount`, `agentCount`, `loginEnabled`. |
+| GET | `/owner-profiles/:id` | One profile. |
+| POST | `/owner-profiles` | Body: `role`*, `firstName`*, `lastName`*, `email`*, `agencyName` (* for AGENCY), `phone`, `bio`, `badge`, `pricingTier`, `websiteUrl`, `logo`, `slug` (optional, created from the name), `agencyId` (AGENT), `islands` (island ids). Creates a **profile-only** account (`loginEnabled: false`, random password nobody knows). 201. |
+| PUT | `/owner-profiles/:id` | Same fields, all optional. Changing `role` between LANDLORD / AGENCY / AGENT is allowed (an agency with linked agents must unlink them first, 409). Never changes `loginEnabled`. |
+| DELETE | `/owner-profiles/:id` | Soft delete (`deletedAt`). **409** while the profile owns listings, or while an agency has linked agents. |
+
+Errors: 400 validation, 404 not found, 409 email / slug already used or delete refused. All
+changes are recorded in the activity log (entity type `landlord` / `agency` / `agent`).
+
+### New — public (no login)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/profiles` | Agencies and agents. Query: `role` (AGENCY/AGENT), `search`, `page`, `limit`. |
+| GET | `/profiles/:slug` | One agency or agent. An agency includes `agents`; an agent includes `agency`. |
+
+Public profile fields: `_id, slug, role, name, badge, bio, websiteUrl, logo, profileImage, islands,
+listingCount` (active listings; for an agency, its own plus its agents'), `agency`. Email, phone and
+pricing tier are **not** public. Deleted and suspended profiles return 404.
+
+### Changed
+- `GET /rental-properties` and `GET /rental-properties/map-pins`: new `owner` query parameter —
+  a profile slug or id. For an agency it matches the agency's own listings and its agents'. An
+  unknown owner returns an empty list.
+- `GET /rental-properties` and `GET /rental-properties/:id`: each listing has a new `owner` object
+  `{ _id, role, name, slug, badge, logo, agency: { _id, name, slug } | null }` (`slug` is `null` for
+  landlords). `createdBy` is unchanged apart from extra populated fields.
+- `GET /rental-properties` when signed in as an **AGENCY** returns only its own listings (as
+  landlords and agents already did; before, an agency saw every listing).
+- `DELETE /user/:id` on a landlord / agency / agent is now a soft delete with the same rules as
+  `DELETE /owner-profiles/:id` (409 while it owns listings). Renter accounts are still removed.
+- `GET /user/all-accounts`: each account has `listingCount`.
+
 ## Environment variables
 
 | Variable | Project | Status | Purpose |
@@ -169,3 +217,4 @@ Data is not deleted: the `plans` collection and the users' `subscription`, `pend
 | `RATE_LIMIT_WINDOW_MINUTES` | backend | new, optional | Rate-limit window in minutes (default `15`). |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | backend | no longer used (M3) | Stripe was removed; the variables can be deleted from `.env`. |
 | `NEXT_PUBLIC_API_BASE_URL` | website | existing | Backend API base URL, e.g. `http://localhost:5011/api/v1` locally. |
+| `NEXT_PUBLIC_WEBSITE_URL` | admin dashboard | new, optional | Public website address (e.g. `https://alora.example`). When set, the Owner Profiles page links each agency / agent to its public page. |

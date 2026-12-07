@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import auditPlugin from '../auditLog/auditLog.plugin.js';
+import { PRICING_TIER_VALUES } from '../../lib/ownerProfile.js';
 import {
   accessTokenExpires,
   accessTokenSecrete,
@@ -83,6 +84,21 @@ const UserSchema = new mongoose.Schema(
     individual: { type: IndividualSchema, default: null },
     business:   { type: BusinessSchema,   default: null },
 
+    // ── Owner profile (LANDLORD / AGENCY / AGENT), managed by admins ─────────
+    // Public page address for agencies and agents (/agencies/:slug, /agents/:slug).
+    // Not set for other accounts; unique when set.
+    slug:        { type: String, trim: true, lowercase: true },
+    // Recognition label shown next to the type on the website, e.g. "Top agent".
+    badge:       { type: String, trim: true, default: '', maxlength: 40 },
+    // Stored label only (no payment on the platform). Values: src/lib/ownerProfile.js
+    pricingTier: { type: String, enum: [...PRICING_TIER_VALUES, null], default: null },
+    // The owner's own website (http/https only), linked from the public profile.
+    websiteUrl:  { type: String, trim: true, default: '' },
+    // Logo image URL shown on the public profile and listing cards.
+    logo:        { type: String, trim: true, default: '' },
+    // AGENT only: the agency this agent works for (optional).
+    agencyId:    { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+
     // pending_payment = registered under the old paid sign-up and never paid (kept as is;
     //                   an admin activates it manually). No new accounts get this status.
     // active          = can log in
@@ -156,6 +172,10 @@ const UserSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+
+UserSchema.index({ slug: 1 }, { unique: true, sparse: true });
+UserSchema.index({ agencyId: 1 });
+UserSchema.index({ role: 1, deletedAt: 1 });
 
 // Hash password before save
 UserSchema.pre('save', async function (next) {

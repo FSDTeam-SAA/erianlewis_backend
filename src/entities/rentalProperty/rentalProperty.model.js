@@ -223,6 +223,7 @@ const RentalPropertySchema = new Schema(
 // 2dsphere index for geo queries on location.geo
 RentalPropertySchema.index({ "location.geo": "2dsphere" });
 RentalPropertySchema.index({ "basicInformation.priceUsd": 1 });
+RentalPropertySchema.index({ createdBy: 1, status: 1 }); // owner filter, profile pages
 
 RentalPropertySchema.pre("save", async function setPriceUsd(next) {
   if (

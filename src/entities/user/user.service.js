@@ -1,7 +1,9 @@
 import { createFilter, createPaginationInfo } from "../../lib/pagination.js";
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
 import User from "../auth/auth.model.js";
-import RoleType, { ADMIN_ROLES, isAdminRole } from "../../lib/types.js";
+import RoleType, { ADMIN_ROLES, isAdminRole, isOwnerRole } from "../../lib/types.js";
+import { deleteOwnerProfileService } from "../ownerProfile/ownerProfile.service.js";
+import RentalProperty from "../rentalProperty/rentalProperty.model.js";
 import { revokeAllSessions } from "../../lib/session.js";
 import fs from "fs";
 
@@ -182,11 +184,17 @@ export const adminUpdateUser = async ({ id, password, ...updateData }) => {
 };
 
 
-// Admin — delete any (non-admin) user
+// Admin — delete any (non-admin) user.
+// Landlord / agency / agent profiles are soft deleted (record kept, refused while they
+// still have listings); renter accounts are removed as before.
 export const adminDeleteUser = async (userId) => {
-  const target = await User.findById(userId).select('role');
+  const target = await User.findOne({ _id: userId, deletedAt: null }).select('role');
   if (!target) throw new Error('User not found');
   if (isAdminRole(target.role)) throw new Error('Admin accounts can only be changed from admin management');
+  if (isOwnerRole(target.role)) {
+    await deleteOwnerProfileService(userId);
+    return true;
+  }
 
   const deletedUser = await User.findByIdAndDelete(userId);
   if (!deletedUser) throw new Error('User not found');
@@ -414,7 +422,17 @@ export const getAllAccountsService = async ({ page = 1, limit = 10, search, role
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return { accounts, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+  // Number of listings each account owns (shown in the accounts table)
+  const counts = await RentalProperty.aggregate([
+    { $match: { createdBy: { $in: accounts.map((a) => a._id) } } },
+    { $group: { _id: '$createdBy', count: { $sum: 1 } } },
+  ]);
+  const countById = new Map(counts.map((c) => [String(c._id), c.count]));
+
+  return {
+    accounts: accounts.map((a) => ({ ...a.toJSON(), listingCount: countById.get(String(a._id)) || 0 })),
+    paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
+  };
 };
 
 

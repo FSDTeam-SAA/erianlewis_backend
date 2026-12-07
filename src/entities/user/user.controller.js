@@ -27,6 +27,7 @@ import {
 
 // Maps admin user-management errors to HTTP status codes.
 const adminUserErrorStatus = (error) => {
+  if (Number.isInteger(error?.status)) return error.status; // OwnerProfileError
   const message = error?.message || "";
   if (message === "User not found") return 404;
   if (message === "Account is already active") return 400;

@@ -37,6 +37,8 @@ To run against a different database without editing `.env`, prefix the command:
 |---|---|---|---|
 | `20261207000001-user-sessions.js` | M0 | Copies each user's existing single refresh token into the new `sessions` list (stored as a SHA-256 hash), so nobody is logged out by the multi-session upgrade. The old `refreshToken` field is left in place. `down` removes only the sessions it created. | — |
 | `20261207000002-promote-super-admin.js` | M0 | Promotes the existing `ADMIN` account whose email is `SUPER_ADMIN_EMAIL` to `SUPER_ADMIN`. Skips if the variable is not set; refuses to promote a non-admin account. `down` sets it back to `ADMIN`. | `SUPER_ADMIN_EMAIL` |
+| `20261207000003-owner-profile-fields.js` | M4 | Writes `loginEnabled: true` on existing landlord / agency / agent accounts where it is missing (so they keep their login), and gives every existing agency and agent a unique `slug` from its business name or name. Accounts that already have a slug are skipped. The ids it changed are kept in `migration_owner_profile_fields`; `down` removes only those values. | — |
+| `20261207000004-indexes.js` | M4 | Creates indexes `users.slug` (unique, sparse), `users.agencyId`, `users.role+deletedAt`, `rentalproperties.createdBy+status`. Run after 003. `down` drops them. | — |
 
 New `User` fields (`loginEnabled`, `deletedAt`, `sessions`) have schema defaults, so
 existing documents need no backfill: a missing `loginEnabled` reads as `true` and a
@@ -58,3 +60,8 @@ list them with `node scripts/reportPendingPayment.js` and activate them one by o
 Subscriptions and self-registration were removed from the code only. The `plans` collection and
 every user's subscription / Stripe fields are kept as they are. No account status is changed:
 `pending_payment` accounts stay that way until an admin activates them.
+
+### M4 — two migrations
+Run `npm run migrate:up` once; it applies `...003-owner-profile-fields` and then `...004-indexes`.
+Nothing is deleted and no existing value is overwritten. Tested locally: up, second up (no
+changes), down. On the local copy of the data it created 1 slug and changed nothing else.

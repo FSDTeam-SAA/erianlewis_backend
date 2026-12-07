@@ -7,6 +7,20 @@ import { createPaginationInfo } from "../../lib/pagination.js";
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
 import { isAdminRole } from "../../lib/types.js";
 import { buildUsdPriceRange } from "../../lib/exchangeRates.js";
+import {
+  resolveOwnerFilterIds,
+  ownerSummary,
+  OWNER_POPULATE_SELECT,
+  OWNER_AGENCY_POPULATE,
+} from "../ownerProfile/ownerProfile.service.js";
+
+// createdBy with the fields needed for the `owner` summary (cards, property page).
+const OWNER_POPULATE = { path: "createdBy", select: OWNER_POPULATE_SELECT, populate: OWNER_AGENCY_POPULATE };
+const withOwner = (property) => {
+  if (!property) return property;
+  const json = typeof property.toJSON === "function" ? property.toJSON() : property;
+  return { ...json, owner: ownerSummary(json.createdBy) };
+};
 
 const CLOUDINARY_FOLDER = "rental-properties";
 
@@ -171,7 +185,7 @@ export const getAllRentalProperties = async ({
   page = 1, limit = 10, search, date, userId,
   island, status, type, listingType,
   minPrice, maxPrice, filterCurrency, bedrooms, bathrooms, petFriendly, amenities,
-  userRole,
+  userRole, owner,
 }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
@@ -179,6 +193,13 @@ export const getAllRentalProperties = async ({
   const filter = await buildSearchFilter(search, date);
 
   if (island) filter["address.island"] = island;
+
+  // ?owner=<slug or id>: one landlord / agent, or an agency with its agents
+  if (owner && !userId) {
+    const ownerIds = await resolveOwnerFilterIds(owner);
+    if (!ownerIds) return { properties: [], paginationInfo: createPaginationInfo(numericPage, numericLimit, 0) };
+    filter.createdBy = { $in: ownerIds };
+  }
 
   if (isAdminRole(userRole)) {
     if (status) filter.status = status;
@@ -230,12 +251,12 @@ export const getAllRentalProperties = async ({
   const properties = await RentalProperty.find(filter)
     .populate("address.island", "name")
     .populate("basicInformation.propertyType", "name status")
-    .populate("createdBy", "firstName lastName email role")
+    .populate(OWNER_POPULATE)
     .sort({ createdAt: -1 })
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return { properties, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+  return { properties: properties.map(withOwner), paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
 };
 
 
@@ -250,17 +271,17 @@ export const getRentalPropertyById = async (id, userId = null) => {
   )
     .populate("address.island", "name")
     .populate("basicInformation.propertyType", "name status")
-    .populate("createdBy", "firstName lastName email role phone");
+    .populate({ ...OWNER_POPULATE, select: `${OWNER_POPULATE_SELECT} phone` });
 
   if (!property) throw new Error("Rental property not found");
 
   // block public/other users from seeing disabled listings; owner can still see their own
   if (property.status === "disabled") {
-    const isOwner = userId && property.createdBy._id.toString() === userId.toString();
+    const isOwner = userId && property.createdBy?._id?.toString() === userId.toString();
     if (!isOwner) throw new Error("Rental property not found");
   }
 
-  return property;
+  return withOwner(property);
 };
 
 
@@ -425,11 +446,17 @@ export const getRentalPropertiesForMap = async ({
   bathrooms,
   petFriendly,
   amenities,
+  owner,
 }) => {
   const filter = await buildSearchFilter(search, date);
 
   /** ✅ Filters */
   if (userId) filter.createdBy = userId;
+  else if (owner) {
+    const ownerIds = await resolveOwnerFilterIds(owner);
+    if (!ownerIds) return { pins: [] };
+    filter.createdBy = { $in: ownerIds };
+  }
   if (island) filter["address.island"] = island;
   // owners can see all their own listings; public only sees active
   if (!userId) filter.status = "active";
