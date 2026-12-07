@@ -2,7 +2,8 @@ import { createFilter, createPaginationInfo } from "../../lib/pagination.js";
 import { createAuditLog } from '../auditLog/auditLog.helper.js';
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
 import User from "../auth/auth.model.js";
-import RoleType from "../../lib/types.js";
+import RoleType, { ADMIN_ROLES, isAdminRole } from "../../lib/types.js";
+import { revokeAllSessions } from "../../lib/session.js";
 import fs from "fs";
 
 
@@ -25,7 +26,7 @@ export const getAllUsers = async ({ page = 1, limit = 10, search, date }) => {
 // Get all admins
 export const getAllAdmins = async ({ page = 1, limit = 10, search, date }) => {
   const filter = createFilter(search, date);
-  filter.role = RoleType.ADMIN;
+  filter.role = { $in: ADMIN_ROLES };
 
   const totalAdmins = await User.countDocuments(filter);
   const admins = await User.find(filter)
@@ -142,19 +143,55 @@ export const adminGetUserById = async (userId) => {
 };
 
 
-// Admin — update any user
-export const adminUpdateUser = async ({ id, ...updateData }) => {
-  const updatedUser = await User.findByIdAndUpdate(id, updateData, {
-    new: true, runValidators: true,
-  }).select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
+// Fields an admin may change on a non-admin account via PUT /user/:id.
+// Role, account status, sessions and subscription fields are changed only
+// through their dedicated endpoints.
+const ADMIN_EDITABLE_USER_FIELDS = [
+  'firstName', 'lastName', 'phone', 'email', 'username', 'dob', 'gender',
+  'bio', 'address', 'language', 'entityType', 'individual', 'business',
+];
+export const MIN_PASSWORD_LENGTH = 8;
 
-  if (!updatedUser) throw new Error('User not found');
-  return updatedUser;
+// Admin — update any (non-admin) user
+export const adminUpdateUser = async ({ id, password, ...updateData }) => {
+  const user = await User.findOne({ _id: id, deletedAt: null });
+  if (!user) throw new Error('User not found');
+  if (isAdminRole(user.role)) throw new Error('Admin accounts can only be changed from admin management');
+
+  for (const field of ADMIN_EDITABLE_USER_FIELDS) {
+    if (updateData[field] !== undefined) user.set(field, updateData[field]);
+  }
+
+  if (updateData.email !== undefined) {
+    const email = String(updateData.email).trim();
+    if (!email) throw new Error('Email is required');
+    const emailTaken = await User.findOne({ email, _id: { $ne: id } });
+    if (emailTaken) throw new Error('Email already in use');
+    user.email = email;
+  }
+
+  if (password !== undefined && password !== '') {
+    if (String(password).length < MIN_PASSWORD_LENGTH) {
+      throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+    }
+    user.password = String(password); // hashed by the pre-save hook
+  }
+
+  await user.save(); // runs validators and the password hook
+
+  // A password set by an admin signs the user out on every device.
+  if (password !== undefined && password !== "") await revokeAllSessions(user._id);
+
+  return User.findById(id).select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
 };
 
 
-// Admin — delete any user
+// Admin — delete any (non-admin) user
 export const adminDeleteUser = async (userId, adminId, adminEmail) => {
+  const target = await User.findById(userId).select('role');
+  if (!target) throw new Error('User not found');
+  if (isAdminRole(target.role)) throw new Error('Admin accounts can only be changed from admin management');
+
   const deletedUser = await User.findByIdAndDelete(userId);
   if (!deletedUser) throw new Error('User not found');
 
@@ -352,7 +389,7 @@ export const getAllAccountsService = async ({ page = 1, limit = 10, search, role
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
-  const filter = { role: { $ne: RoleType.ADMIN } }; // exclude admins from accounts table
+  const filter = { role: { $nin: ADMIN_ROLES }, deletedAt: null }; // exclude admins and deleted accounts
 
   // search by name or email
   if (search) {
@@ -364,7 +401,7 @@ export const getAllAccountsService = async ({ page = 1, limit = 10, search, role
   }
 
   // filter by role (USER / LANDLORD / AGENT)
-  if (role && Object.values(RoleType).includes(role) && role !== RoleType.ADMIN) {
+  if (role && Object.values(RoleType).includes(role) && !isAdminRole(role)) {
     filter.role = role;
   }
 
@@ -397,7 +434,7 @@ export const getAllAccountsService = async ({ page = 1, limit = 10, search, role
 export const suspendUserService = async (userId, adminId, adminEmail) => {
   const user = await User.findById(userId);
   if (!user) throw new Error('User not found');
-  if (user.role === RoleType.ADMIN) throw new Error('Cannot suspend an admin');
+  if (isAdminRole(user.role)) throw new Error('Cannot suspend an admin');
   if (user.accountStatus === 'suspended') throw new Error('User is already suspended');
 
   user.accountStatus = 'suspended';

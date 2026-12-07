@@ -24,6 +24,21 @@ import {
   unsuspendUserService,
 } from "./user.service.js";
 
+// Maps admin user-management errors to HTTP status codes.
+const adminUserErrorStatus = (error) => {
+  const message = error?.message || "";
+  if (message === "User not found") return 404;
+  if (message.startsWith("Admin accounts can only")) return 403;
+  if (
+    message === "Email already in use" ||
+    message === "Email is required" ||
+    message.startsWith("Password must be") ||
+    error?.name === "ValidationError" ||
+    error?.name === "CastError"
+  ) return 400;
+  return 500;
+};
+
 
 export const getAllUsersController = async (req, res) => {
   try {
@@ -125,7 +140,7 @@ export const adminUpdateUserController = async (req, res) => {
     const updatedUser = await adminUpdateUser({ id: req.params.id, ...req.body });
     generateResponse(res, 200, true, "User updated successfully", updatedUser);
   } catch (error) {
-    const status = error.message === 'User not found' ? 404 : 500;
+    const status = adminUserErrorStatus(error);
     generateResponse(res, status, false, error.message || "Failed to update user", null);
   }
 };
@@ -135,7 +150,7 @@ export const adminDeleteUserController = async (req, res) => {
     await adminDeleteUser(req.params.id, req.user._id, req.user.email);
     generateResponse(res, 200, true, "User deleted successfully", null);
   } catch (error) {
-    const status = error.message === 'User not found' ? 404 : 500;
+    const status = adminUserErrorStatus(error);
     generateResponse(res, status, false, error.message || "Failed to delete user", null);
   }
 };

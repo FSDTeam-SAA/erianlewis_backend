@@ -5,7 +5,7 @@ import Category from "../category/category.model.js";
 import Island from "../island/island.model.js";
 import { createPaginationInfo } from "../../lib/pagination.js";
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
-import RoleType from "../../lib/types.js";
+import RoleType, { isAdminRole } from "../../lib/types.js";
 import { createAuditLog } from "../auditLog/auditLog.helper.js";
 import { buildUsdPriceRange } from "../../lib/exchangeRates.js";
 
@@ -87,7 +87,7 @@ const uploadPhotos = async (files = []) => {
 
 const deletePhotosByPublicIds = async (publicIds = []) => {
   for (const id of publicIds) {
-    try { await cloudinary.uploader.destroy(id); } catch (_) {}
+    try { await cloudinary.uploader.destroy(id); } catch (_) { /* photo already gone — ignore */ }
   }
 };
 
@@ -205,7 +205,7 @@ export const getAllRentalProperties = async ({
 
   if (island) filter["address.island"] = island;
 
-  if (userRole === "ADMIN") {
+  if (isAdminRole(userRole)) {
     if (status) filter.status = status;
   } else if (userId) {
     filter.createdBy = userId;
@@ -293,7 +293,7 @@ export const updateRentalProperty = async ({ id, payload, files, replacePhotos =
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
 
-  if (userRole !== "ADMIN" && userId && property.createdBy.toString() !== userId.toString()) {
+  if (!isAdminRole(userRole) && userId && property.createdBy.toString() !== userId.toString()) {
     throw new Error("You are not authorized to update this property");
   }
 

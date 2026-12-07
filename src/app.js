@@ -17,6 +17,7 @@ import bodyParser from 'body-parser';
 import { stripeWebhook } from './entities/subscription/webhook.controller.js';
 import { applyPendingSubscriptionChanges } from './lib/Subscriptionexpiry.js';
 import passport from 'passport';
+import { requestContextMiddleware } from './lib/requestContext.js';
 import './lib/passport.js'; // ← IMPORT PASSPORT CONFIG (must be after passport import) 
 
 
@@ -24,6 +25,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+
+// Behind a reverse proxy (nginx) set TRUST_PROXY=1 so req.ip is the real client IP
+// (used by the rate limiter and the activity log).
+if (process.env.TRUST_PROXY) {
+  const value = process.env.TRUST_PROXY;
+  app.set('trust proxy', /^\d+$/.test(value) ? Number(value) : value === 'true' ? true : value);
+}
 
 app.use(helmet());
 app.use(cors({
@@ -47,6 +55,7 @@ app.use(globalLimiter);
 const uploadPath = path.resolve(__dirname, "../uploads");
 app.use("/uploads", express.static(uploadPath));
 
+app.use(requestContextMiddleware);
 app.use('/api', appRouter);
 
 app.use(notFound);
@@ -54,6 +63,6 @@ app.use(errorHandler);
 
 logger.info('Middleware stack initialized');
 
-applyPendingSubscriptionChanges();
+if (process.env.NODE_ENV !== 'test') applyPendingSubscriptionChanges();
 
 export { app };

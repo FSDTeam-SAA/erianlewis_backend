@@ -35,6 +35,15 @@ const BusinessSchema = new mongoose.Schema({
 }, { _id: false });
 
 
+const SessionSchema = new mongoose.Schema({
+  tokenHash:  { type: String, required: true },
+  createdAt:  { type: Date,   default: Date.now },
+  lastUsedAt: { type: Date,   default: Date.now },
+  ip:         { type: String, default: null },
+  userAgent:  { type: String, default: null },
+});
+
+
 const UserSchema = new mongoose.Schema(
   {
     firstName: { type: String, required: true, trim: true },
@@ -59,8 +68,14 @@ const UserSchema = new mongoose.Schema(
     role: {
       type: String,
       default: RoleType.USER,
-      enum: [RoleType.USER, RoleType.ADMIN, RoleType.LANDLORD, RoleType.AGENT, null],
+      enum: [...Object.values(RoleType), null],
     },
+
+    // false = profile-only account created by an admin (cannot log in)
+    loginEnabled: { type: Boolean, default: true },
+
+    // Soft delete: account is hidden and blocked, record kept for the activity log
+    deletedAt: { type: Date, default: null },
 
     // LANDLORD / AGENT only
     entityType: { type: String, enum: ['individual', 'business', null], default: null },
@@ -116,7 +131,17 @@ const UserSchema = new mongoose.Schema(
     resetExpires: { type: Date,    default: null },
 
     isVerified:   { type: Boolean, default: false },
-    refreshToken: { type: String,  default: '' },
+    // Legacy single-session field. Kept so existing data stays intact;
+    // new logins use `sessions` (see src/lib/session.js).
+    refreshToken: { type: String,  default: '', select: false },
+
+    // One entry per logged-in device/browser, so several sessions
+    // (e.g. several admins, or one admin on two devices) can be active at once.
+    sessions: {
+      type: [SessionSchema],
+      default: [],
+      select: false,
+    },
 
     searchUsage: {
       used:      { type: Number, default: 0 },

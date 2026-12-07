@@ -1,7 +1,6 @@
 import express from 'express';
 import {
   registerUser,
-  confirmPayment,
   getRegistrationSession,
   loginUser,
   refreshAccessToken,
@@ -59,7 +58,6 @@ router.get(
 router.post('/register/complete-google', completeGoogleRegister);
 
 
-router.post('/confirm-payment',      confirmPayment);
 router.get('/registration-session',  getRegistrationSession);
 router.post('/login',                loginUser);
 router.post('/refresh-access-token', refreshAccessToken);

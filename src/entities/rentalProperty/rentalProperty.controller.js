@@ -27,7 +27,7 @@ const parseBodyIfNeeded = (body) => {
 
   for (const field of maybeJsonFields) {
     if (typeof parsed[field] === "string") {
-      try { parsed[field] = JSON.parse(parsed[field]); } catch (_) {}
+      try { parsed[field] = JSON.parse(parsed[field]); } catch (_) { /* not JSON — keep the raw value */ }
     }
   }
 

@@ -3,10 +3,11 @@ import Plan from '../plan/plan.model.js';
 import Stripe from 'stripe';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
-import { refreshTokenSecrete, emailExpires, stripeSecretKey, clientUrl, accessTokenSecrete } from '../../core/config/config.js';
+import { emailExpires, stripeSecretKey, clientUrl, accessTokenSecrete } from '../../core/config/config.js';
 import sendEmail from '../../lib/sendEmail.js';
 import verificationCodeTemplate, { getSubscriptionPaymentConfirmationTemplate } from '../../lib/emailTemplates.js';
 import RoleType from '../../lib/types.js';
+import { createSession, rotateSession, revokeAllSessions } from '../../lib/session.js';
 
 const stripe = new Stripe(stripeSecretKey);
 const PAID_ROLES = [RoleType.LANDLORD, RoleType.AGENT];
@@ -443,12 +444,7 @@ export const confirmPaymentService = async ({ userId, stripeSessionId }) => {
   const updatedUser = await User.findById(userId).populate('subscription.planId');
 
   // Generate tokens so frontend can auto-login after payment
-  const payload      = { _id: updatedUser._id, role: updatedUser.role };
-  const accessToken  = updatedUser.generateAccessToken(payload);
-  const refreshToken = updatedUser.generateRefreshToken(payload);
-
-  updatedUser.refreshToken = refreshToken;
-  await updatedUser.save({ validateBeforeSave: false });
+  const { accessToken, refreshToken } = await createSession(updatedUser);
 
   await sendSubscriptionPaymentConfirmationEmail({
     user: updatedUser,
@@ -518,12 +514,7 @@ export const getRegistrationSessionService = async ({ stripeSessionId }) => {
     };
   }
 
-  const payload = { _id: user._id, role: user.role };
-  const accessToken = user.generateAccessToken(payload);
-  const refreshToken = user.generateRefreshToken(payload);
-
-  user.refreshToken = refreshToken;
-  await user.save({ validateBeforeSave: false });
+  const { accessToken, refreshToken } = await createSession(user);
 
   return {
     isReady: true,
@@ -586,10 +577,11 @@ export const getRegistrationSessionService = async ({ stripeSessionId }) => {
 export const loginUserService = async ({ email, password }) => {
   if (!email || !password) throw new Error('Email and password are required');
 
-  const user = await User.findOne({ email })
-    .select('_id firstName lastName email role profileImage accountStatus password');
+  const user = await User.findOne({ email, deletedAt: null })
+    .select('_id firstName lastName email role profileImage accountStatus password loginEnabled');
 
-  if (!user) throw new Error('User not found');
+  // Profile-only accounts (created by an admin, no login) are treated as unknown.
+  if (!user || user.loginEnabled === false || !user.password) throw new Error('User not found');
 
   const isMatch = await user.comparePassword(user._id, password);
   if (!isMatch) throw new Error('Invalid password');
@@ -602,12 +594,8 @@ export const loginUserService = async ({ email, password }) => {
     throw new Error('Your account has been suspended. Please contact support.');
   }
 
-  const payload      = { _id: user._id, role: user.role };
-  const accessToken  = user.generateAccessToken(payload);
-  const refreshToken = user.generateRefreshToken(payload);
-
-  user.refreshToken = refreshToken;
-  await user.save({ validateBeforeSave: false });
+  // New session; other logged-in sessions of this account stay valid.
+  const { accessToken, refreshToken } = await createSession(user);
 
   return {
     user: {
@@ -621,25 +609,11 @@ export const loginUserService = async ({ email, password }) => {
 
 
 /**
- * REFRESH ACCESS TOKEN
+ * REFRESH ACCESS TOKEN (rotates only the session that owns this token)
  */
 export const refreshAccessTokenService = async (refreshToken) => {
   if (!refreshToken) throw new Error('No refresh token provided');
-
-  const user = await User.findOne({ refreshToken });
-  if (!user) throw new Error('Invalid refresh token');
-
-  const decoded = jwt.verify(refreshToken, refreshTokenSecrete);
-  if (!decoded || decoded._id !== user._id.toString()) throw new Error('Invalid refresh token');
-
-  const payload         = { _id: user._id, role: user.role };
-  const accessToken     = user.generateAccessToken(payload);
-  const newRefreshToken = user.generateRefreshToken(payload);
-
-  user.refreshToken = newRefreshToken;
-  await user.save({ validateBeforeSave: false });
-
-  return { accessToken, refreshToken: newRefreshToken };
+  return rotateSession(refreshToken);
 };
 
 
@@ -649,8 +623,8 @@ export const refreshAccessTokenService = async (refreshToken) => {
 export const forgetPasswordService = async (email) => {
   if (!email) throw new Error('Email is required');
 
-  const user = await User.findOne({ email });
-  if (!user) throw new Error('Invalid email');
+  const user = await User.findOne({ email, deletedAt: null });
+  if (!user || user.loginEnabled === false) throw new Error('Invalid email');
 
   const otp        = Math.floor(100000 + Math.random() * 900000);
   const otpExpires = new Date(Date.now() + emailExpires);
@@ -699,12 +673,7 @@ export const verifyCodeService = async ({ email, otp }) => {
     };
   }
 
-  const payload      = { _id: user._id, role: user.role };
-  const accessToken  = user.generateAccessToken(payload);
-  const refreshToken = user.generateRefreshToken(payload);
-
-  user.refreshToken = refreshToken;
-  await user.save({ validateBeforeSave: false });
+  const { accessToken, refreshToken } = await createSession(user);
 
  // Send registration success email
   sendEmail({
@@ -741,8 +710,8 @@ export const verifyCodeService = async ({ email, otp }) => {
 export const resetPasswordService = async ({ email, newPassword }) => {
   if (!email || !newPassword) throw new Error('Email and new password are required');
 
-  const user = await User.findOne({ email });
-  if (!user) throw new Error('Invalid email');
+  const user = await User.findOne({ email, deletedAt: null });
+  if (!user || user.loginEnabled === false) throw new Error('Invalid email');
 
   if (!user.otpVerified || !user.resetExpires) throw new Error('otp not cleared');
   if (Date.now() > user.resetExpires.getTime()) throw new Error('Reset session expired');
@@ -752,6 +721,9 @@ export const resetPasswordService = async ({ email, newPassword }) => {
   user.resetExpires = null;
 
   await user.save();
+
+  // A password reset signs the account out everywhere.
+  await revokeAllSessions(user._id);
 };
 
 

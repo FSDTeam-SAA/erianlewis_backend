@@ -15,7 +15,7 @@ import {
   getRentalPropertiesForMapController,
 } from "./rentalProperty.controller.js";
 import { upload } from "../../core/middlewares/multer.js";
-import { verifyToken, adminMiddleware, optionalAuth } from "../../core/middlewares/authMiddleware.js";
+import { verifyToken, adminMiddleware, optionalAuth, landlordOrAgentMiddleware } from "../../core/middlewares/authMiddleware.js";
 
 const router = express.Router();
 
@@ -36,7 +36,9 @@ router.get("/map-pins", optionalAuth, getRentalPropertiesForMapController);
 router.get("/:id", optionalAuth, getRentalPropertyByIdController);
 
 // Owner — create, update, delete own listings
-router.post(  "/",    verifyToken, upload.array("photos", 10), createRentalPropertyController);
+// Only listing owners (landlord / agency / agent accounts) may create here;
+// admins create listings on behalf of an owner via the admin endpoint.
+router.post(  "/",    verifyToken, landlordOrAgentMiddleware, upload.array("photos", 10), createRentalPropertyController);
 router.put(   "/:id", verifyToken, upload.array("photos", 10), updateRentalPropertyController);
 router.delete("/:id", verifyToken,                             deleteRentalPropertyController);
 

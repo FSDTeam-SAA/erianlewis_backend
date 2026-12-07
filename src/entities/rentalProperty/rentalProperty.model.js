@@ -194,7 +194,7 @@ const RentalPropertySchema = new Schema(
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     createdByRole: {
       type: String,
-      enum: ["USER", "LANDLORD", "AGENT", "ADMIN"],
+      enum: ["USER", "LANDLORD", "AGENCY", "AGENT", "ADMIN", "SUPER_ADMIN"],
       default: null,
     },
 
@@ -242,7 +242,7 @@ RentalPropertySchema.pre("save", async function setPriceUsd(next) {
     if (priceUsd !== null) {
       this.basicInformation.priceUsd = priceUsd;
     }
-  } catch (_) {}
+  } catch (_) { /* price conversion is best-effort */ }
 
   return next();
 });

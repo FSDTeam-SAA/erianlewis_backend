@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../lib/types.js';
 import { generateResponse } from '../../lib/responseFormate.js';
 import {
   getMyReviewsService,
@@ -118,7 +119,7 @@ export const getMyReviews = async (req, res, next) => {
 
 export const getSingleReview = async (req, res, next) => {
   try {
-    const isAdmin = req.user.role === 'ADMIN';
+    const isAdmin = isAdminRole(req.user.role);
     const data = await getSingleReviewService(req.params.id, req.user._id, isAdmin);
     return generateResponse(res, 200, true, 'Review fetched', data);
   } catch (error) {

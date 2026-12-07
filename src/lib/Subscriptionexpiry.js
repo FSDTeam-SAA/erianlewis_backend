@@ -213,9 +213,12 @@ export const applyPendingSubscriptionChanges = async () => {
 // '0 * * * *'    → every hour (production)
 // '*/15 * * * *' → every 15 minutes (dev / testing)
  
+// Not scheduled in tests (keeps jest from hanging). This file is removed in M3.
+if (process.env.NODE_ENV !== 'test') {
 cron.schedule('*/30 * * * *', async () => {
   console.log('[SubscriptionCron] Running expiry check…');
   await applyPendingSubscriptionChanges();
 });
  
 console.log('[SubscriptionCron] Scheduled — runs every 30 minutes.');
+}

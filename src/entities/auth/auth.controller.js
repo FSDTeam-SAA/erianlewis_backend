@@ -1,10 +1,10 @@
 import jwt from 'jsonwebtoken';
 import { clientUrl, accessTokenSecrete } from '../../core/config/config.js';
 import { generateResponse } from '../../lib/responseFormate.js';
-import User from './auth.model.js';
+import { isAdminRole } from '../../lib/types.js';
+import { createSession, revokeSession } from '../../lib/session.js';
 import {
   registerUserService,
-  confirmPaymentService,
   getRegistrationSessionService,
   loginUserService,
   refreshAccessTokenService,
@@ -49,13 +49,31 @@ export const registerUser = async (req, res, next) => {
 
 
 // ── Google callback ─────────────────────────────────────────────────────────
-export const googleCallback = (req, res) => {
+export const googleCallback = async (req, res, next) => {
   const { user, isNew } = req.user; // set by passport strategy
 
   if (!isNew) {
-    // Existing user — issue real tokens, redirect to dashboard
-    const accessToken = user.generateAccessToken({ _id: user._id, role: user.role });
-    return res.redirect(`${clientUrl}/auth/google/success?token=${accessToken}&isNew=false`);
+    // Google sign-in is only for accounts that may log in on the website:
+    // never admins, deleted or profile-only accounts, suspended or unpaid accounts.
+    const blocked =
+      isAdminRole(user.role) ||
+      user.deletedAt ||
+      user.loginEnabled === false ||
+      ['suspended', 'pending_payment'].includes(user.accountStatus);
+
+    if (blocked) {
+      const target = new URL('/sign-in', clientUrl);
+      target.searchParams.set('googleError', '1');
+      return res.redirect(target.toString());
+    }
+
+    try {
+      // Existing user — new session, redirect to dashboard
+      const { accessToken } = await createSession(user);
+      return res.redirect(`${clientUrl}/auth/google/success?token=${accessToken}&isNew=false`);
+    } catch (error) {
+      return next(error);
+    }
   }
 
   // New user — issue a short-lived TEMP token for the role/plan step
@@ -77,23 +95,6 @@ export const completeGoogleRegister = async (req, res, next) => {
   } catch (error) {
     if (CLIENT_ERRORS.includes(error.message))
       return generateResponse(res, 400, false, error.message, null);
-    next(error);
-  }
-};
-
-
-// Manual confirm payment — for testing in Postman without real Stripe webhook
-export const confirmPayment = async (req, res, next) => {
-  try {
-    const { userId, stripeSessionId } = req.body;
-    if (!userId) return generateResponse(res, 400, false, 'userId is required', null);
-
-    const data = await confirmPaymentService({ userId, stripeSessionId });
-    return generateResponse(res, 200, true, 'Payment confirmed. Account is now active.', data);
-  } catch (error) {
-    if (error.message === 'User not found')         return generateResponse(res, 404, false, error.message, null);
-    if (error.message === 'Account already active') return generateResponse(res, 400, false, error.message, null);
-    if (error.message === 'Plan not found on user') return generateResponse(res, 400, false, error.message, null);
     next(error);
   }
 };
@@ -206,7 +207,8 @@ export const changePassword = async (req, res, next) => {
 
 export const logoutUser = async (req, res, next) => {
   try {
-    await User.findByIdAndUpdate(req.user._id, { refreshToken: null });
+    // Ends only this device's session; other logged-in sessions are unaffected.
+    await revokeSession(req.user._id, req.sessionId);
     return generateResponse(res, 200, true, 'Logged out successfully', null);
   } catch (error) {
     next(error);
