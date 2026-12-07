@@ -6,7 +6,6 @@ import Island from "../island/island.model.js";
 import { createPaginationInfo } from "../../lib/pagination.js";
 import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
 import RoleType, { isAdminRole } from "../../lib/types.js";
-import { createAuditLog } from "../auditLog/auditLog.helper.js";
 import { buildUsdPriceRange } from "../../lib/exchangeRates.js";
 
 const CLOUDINARY_FOLDER = "rental-properties";
@@ -393,20 +392,13 @@ export const adminGetAllListingsService = async ({
 /**
  * Admin — disable a listing
  */
-export const disableListingService = async (id, adminId, adminEmail) => {
+export const disableListingService = async (id) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
   if (property.status === "disabled") throw new Error("Property is already disabled");
 
   property.status = "disabled";
   await property.save();
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: "ADMIN" },
-    action:  "listing_disabled",
-    entity:  { type: "property", id, label: property.basicInformation?.propertyTitle || "" },
-    details: {},
-  });
 
   return property;
 };
@@ -415,20 +407,13 @@ export const disableListingService = async (id, adminId, adminEmail) => {
 /**
  * Admin — enable a listing
  */
-export const enableListingService = async (id, adminId, adminEmail) => {
+export const enableListingService = async (id) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
   if (property.status === "active") throw new Error("Property is already active");
 
   property.status = "active";
   await property.save();
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: "ADMIN" },
-    action:  "listing_enabled",
-    entity:  { type: "property", id, label: property.basicInformation?.propertyTitle || "" },
-    details: {},
-  });
 
   return property;
 };
@@ -437,20 +422,13 @@ export const enableListingService = async (id, adminId, adminEmail) => {
 /**
  * Admin — delete any listing
  */
-export const adminDeleteListingService = async (id, adminId, adminEmail) => {
+export const adminDeleteListingService = async (id) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
 
   const publicIds = (property.photos || []).map((p) => p.publicId);
   await deletePhotosByPublicIds(publicIds);
   await RentalProperty.findByIdAndDelete(id);
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: "ADMIN" },
-    action:  "listing_deleted",
-    entity:  { type: "property", id, label: property.basicInformation?.propertyTitle || "" },
-    details: {},
-  });
 
   return true;
 };
@@ -573,18 +551,12 @@ export const getRentalPropertiesForMap = async ({
 /**
  * Admin — bulk disable listings
  */
-export const bulkDisableListingsService = async (ids, adminId, adminEmail) => {
+export const bulkDisableListingsService = async (ids) => {
   if (!ids?.length) throw new Error('No listing IDs provided');
   const result = await RentalProperty.updateMany(
     { _id: { $in: ids }, status: { $ne: 'disabled' } },
     { $set: { status: 'disabled' } }
   );
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'listing_disabled',
-    entity:  { type: 'property', id: ids.join(','), label: `Bulk disable (${ids.length} listings)` },
-    details: { count: result.modifiedCount },
-  });
   return { modifiedCount: result.modifiedCount };
 };
 
@@ -592,18 +564,12 @@ export const bulkDisableListingsService = async (ids, adminId, adminEmail) => {
 /**
  * Admin — bulk enable listings
  */
-export const bulkEnableListingsService = async (ids, adminId, adminEmail) => {
+export const bulkEnableListingsService = async (ids) => {
   if (!ids?.length) throw new Error('No listing IDs provided');
   const result = await RentalProperty.updateMany(
     { _id: { $in: ids }, status: { $ne: 'active' } },
     { $set: { status: 'active' } }
   );
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'listing_enabled',
-    entity:  { type: 'property', id: ids.join(','), label: `Bulk enable (${ids.length} listings)` },
-    details: { count: result.modifiedCount },
-  });
   return { modifiedCount: result.modifiedCount };
 };
 
@@ -611,14 +577,8 @@ export const bulkEnableListingsService = async (ids, adminId, adminEmail) => {
 /**
  * Admin — bulk delete listings
  */
-export const bulkDeleteListingsService = async (ids, adminId, adminEmail) => {
+export const bulkDeleteListingsService = async (ids) => {
   if (!ids?.length) throw new Error('No listing IDs provided');
   const result = await RentalProperty.deleteMany({ _id: { $in: ids } });
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'listing_deleted',
-    entity:  { type: 'property', id: ids.join(','), label: `Bulk delete (${ids.length} listings)` },
-    details: { count: result.deletedCount },
-  });
   return { deletedCount: result.deletedCount };
 };

@@ -2,6 +2,7 @@ import RoleType from '../../lib/types.js';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
+import auditPlugin from '../auditLog/auditLog.plugin.js';
 import {
   accessTokenExpires,
   accessTokenSecrete,
@@ -177,6 +178,22 @@ UserSchema.methods.generateAccessToken = function (payload) {
 UserSchema.methods.generateRefreshToken = function (payload) {
   return jwt.sign(payload, refreshTokenSecrete, { expiresIn: refreshTokenExpires });
 };
+
+// Activity log: record every admin create / update / delete on accounts.
+const AUDIT_ENTITY_BY_ROLE = {
+  [RoleType.USER]: 'user',
+  [RoleType.LANDLORD]: 'landlord',
+  [RoleType.AGENCY]: 'agency',
+  [RoleType.AGENT]: 'agent',
+  [RoleType.ADMIN]: 'admin',
+  [RoleType.SUPER_ADMIN]: 'admin',
+};
+UserSchema.plugin(auditPlugin, {
+  entityType: (doc) => AUDIT_ENTITY_BY_ROLE[doc?.role] || 'user',
+  label: (doc) => doc?.email || [doc?.firstName, doc?.lastName].filter(Boolean).join(' '),
+  ignore: ['sessions', 'refreshToken', 'otp', 'otpExpires', 'otpVerified', 'resetExpires', 'searchUsage'],
+  redact: ['password'],
+});
 
 const User = mongoose.models.User || mongoose.model('User', UserSchema);
 export default User;

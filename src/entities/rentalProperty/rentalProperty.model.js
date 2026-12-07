@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import auditPlugin from "../auditLog/auditLog.plugin.js";
 import { convertToUsd, getUsdRates } from "../../lib/exchangeRates.js";
 
 const { Schema } = mongoose;
@@ -245,6 +246,14 @@ RentalPropertySchema.pre("save", async function setPriceUsd(next) {
   } catch (_) { /* price conversion is best-effort */ }
 
   return next();
+});
+
+// Activity log: record every admin create / update / delete on listings.
+RentalPropertySchema.plugin(auditPlugin, {
+  entityType: 'property',
+  label: (doc) => doc?.basicInformation?.propertyTitle || '',
+  // derived or counter fields — changes to these alone are not logged
+  ignore: ['views', 'basicInformation.priceUsd', 'location.geo'],
 });
 
 const RentalProperty =

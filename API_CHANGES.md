@@ -30,6 +30,34 @@ All paths are under `/api/v1`. This file is updated after each module.
 ### New roles
 `SUPER_ADMIN` and `AGENCY` are valid values of `User.role` and `RentalProperty.createdByRole`.
 
+## M1 — Activity log
+
+Every create, update and delete an admin (`ADMIN` or `SUPER_ADMIN`) makes on accounts
+(renters, landlords, agencies, agents, admins) and listings is now recorded automatically
+by a Mongoose plugin (`src/entities/auditLog/auditLog.plugin.js`), not by code in each controller.
+
+Each entry stores: the admin (`actor.userId`, `email`, `name`, `role`), `action`
+(`create` / `update` / `delete`), `entity` (`type`, `id`, `label`), `summary`,
+`changedFields`, `before` / `after` (updates: changed fields only; creates: the new record;
+deletes: the removed record), `ip`, `userAgent` and `createdAt`. Passwords are shown as
+`[redacted]`; sessions, OTPs and tokens are never stored. Older entries keep their original
+action names (e.g. `account_suspended`) and `details`.
+
+### New
+| Endpoint | Access | Description |
+|---|---|---|
+| `GET /audit-logs/filters` | super admin | Admin accounts (incl. deactivated/deleted) plus action and entity-type values for the filter dropdowns. |
+
+### Changed
+| Endpoint | Change |
+|---|---|
+| `GET /audit-logs` | **Super admin only** (was any admin). New filters: `actorId`, `action`, `entityType`, `entityId`, `from`, `to` (ISO date-time, or `YYYY-MM-DD` = whole UTC day), `search` (entity label, summary, admin name/email). `limit` capped at 100. Invalid ids/dates return 400. Sorted newest first. |
+| `GET /audit-logs/:id` | Super admin only. |
+| `GET /export/audit-logs` | Super admin only. |
+| `GET /command-centre` | `recentActivity` is empty unless the caller is the super admin. |
+| `PUT /user/:id/suspend`, `/unsuspend`, `DELETE /user/:id`, listing disable/enable/delete and bulk actions | Now logged as `update` / `delete` with field-level values (previously `account_suspended` etc. without values; bulk actions were not logged at all because of an id-casting bug). |
+| All helper-based entries (exports, islands, reviews, security flags, settings, plans) | Record the real admin identity, role and IP from the request (were hard-coded to role `ADMIN`). |
+
 ## Environment variables
 
 | Variable | Project | Status | Purpose |

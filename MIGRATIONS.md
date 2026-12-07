@@ -41,3 +41,10 @@ To run against a different database without editing `.env`, prefix the command:
 New `User` fields (`loginEnabled`, `deletedAt`, `sessions`) have schema defaults, so
 existing documents need no backfill: a missing `loginEnabled` reads as `true` and a
 missing `deletedAt` as "not deleted".
+
+### M1 — no migration needed
+The activity log adds optional fields to `auditlogs` (`summary`, `changedFields`,
+`before`, `after`, `ip`, `userAgent`, `actor.name`); existing entries are left as they
+are. Its new indexes (`createdAt`, `actor.userId`, `entity.type`, `entity.id`, `action`)
+are created by Mongoose when the app starts (`autoIndex`, the default). If `autoIndex` is
+ever turned off in production, create them with `AuditLog.syncIndexes()`.

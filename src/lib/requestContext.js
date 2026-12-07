@@ -21,7 +21,12 @@ export const setRequestActor = (user, sessionId = null) => {
   const store = storage.getStore();
   if (!store) return;
   store.actor = user
-    ? { userId: user._id, email: user.email, role: user.role }
+    ? {
+        userId: user._id,
+        email: user.email,
+        name: [user.firstName, user.lastName].filter(Boolean).join(' '),
+        role: user.role,
+      }
     : null;
   store.sessionId = sessionId;
 };

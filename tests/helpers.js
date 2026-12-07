@@ -50,3 +50,21 @@ export const login = async (email, password = PASSWORD) => {
 };
 
 export const auth = (token) => ({ Authorization: `Bearer ${token}` });
+
+// Creates a minimal valid listing owned by `owner` (directly in the DB, not logged).
+export const createProperty = async (owner, overrides = {}) => {
+  const { default: Category } = await import('../src/entities/category/category.model.js');
+  const { default: Island } = await import('../src/entities/island/island.model.js');
+  const { default: RentalProperty } = await import('../src/entities/rentalProperty/rentalProperty.model.js');
+  const category = (await Category.findOne({ name: 'House' })) || (await Category.create({ name: 'House' }));
+  const island = (await Island.findOne({ name: 'Nassau' })) || (await Island.create({ name: 'Nassau' }));
+  const n = Math.random().toString(36).slice(2, 6);
+  return RentalProperty.create({
+    basicInformation: { propertyTitle: `Test home ${n}`, propertyType: category._id, monthlyRent: 1500, preferredCurrency: 'USD' },
+    address: { streetNumber: '1', cityTown: 'Nassau', island: island._id },
+    location: { address: '1 Bay St', lat: 25.06, lng: -77.34, geo: { type: 'Point', coordinates: [-77.34, 25.06] } },
+    createdBy: owner._id,
+    createdByRole: owner.role,
+    ...overrides,
+  });
+};

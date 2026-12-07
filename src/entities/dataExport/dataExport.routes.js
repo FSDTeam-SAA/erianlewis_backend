@@ -1,5 +1,5 @@
 import express from 'express';
-import { verifyToken, adminMiddleware } from '../../core/middlewares/authMiddleware.js';
+import { verifyToken, adminMiddleware, superAdminMiddleware } from '../../core/middlewares/authMiddleware.js';
 import {
   exportAccounts,
   exportListings,
@@ -14,7 +14,8 @@ const router = express.Router();
 router.get('/accounts',   verifyToken, adminMiddleware, exportAccounts);
 router.get('/listings',   verifyToken, adminMiddleware, exportListings);
 router.get('/revenue',    verifyToken, adminMiddleware, exportRevenue);
-router.get('/audit-logs', verifyToken, adminMiddleware, exportAuditLogs);
+// The activity log is visible to the super admin only
+router.get('/audit-logs', verifyToken, superAdminMiddleware, exportAuditLogs);
 router.get('/recent',     verifyToken, adminMiddleware, getRecentExports);
 
 export default router;
