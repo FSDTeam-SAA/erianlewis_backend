@@ -9,6 +9,7 @@ import {
   getAllAccountsController,
   suspendUserController,
   unsuspendUserController,
+  activateUserController,
   getUserProfileController,
   updateUserProfileController,
   deleteOwnAccountController,
@@ -40,6 +41,9 @@ router.get("/all-agents",    verifyToken, adminMiddleware, getAllAgentsControlle
 // Admin — suspend / unsuspend
 router.put("/:id/suspend",   verifyToken, adminMiddleware, suspendUserController);
 router.put("/:id/unsuspend", verifyToken, adminMiddleware, unsuspendUserController);
+
+// Admin — activate a pending_payment or suspended account (manual decision)
+router.put("/:id/activate",  verifyToken, adminMiddleware, activateUserController);
 
 // User — own profile
 router.get("/me",    verifyToken, getUserProfileController);

@@ -1,3 +1,4 @@
+import { ADMIN_ROLES } from '../../lib/types.js';
 import Inquiry from './inquiry.model.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
 import User from '../auth/auth.model.js';
@@ -53,7 +54,7 @@ export const createInquiryService = async (payload, sentBy = null, ip = null) =>
 
     // Fallback to ADMIN users if no emails configured in settings
     if (adminEmails.length === 0) {
-      const admins = await User.find({ role: 'ADMIN' }).select('email');
+      const admins = await User.find({ role: { $in: ADMIN_ROLES }, deletedAt: null }).select('email');
       admins.forEach(a => adminEmails.push(a.email));
     }
 

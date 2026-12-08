@@ -1,11 +1,11 @@
 import jwt from 'jsonwebtoken';
 import { clientUrl, accessTokenSecrete } from '../../core/config/config.js';
 import { generateResponse } from '../../lib/responseFormate.js';
-import User from './auth.model.js';
+import { isAdminRole } from '../../lib/types.js';
+import { createSession, revokeSession } from '../../lib/session.js';
 import {
   registerUserService,
-  confirmPaymentService,
-  getRegistrationSessionService,
+  RENTER_ONLY_MESSAGE,
   loginUserService,
   refreshAccessTokenService,
   forgetPasswordService,
@@ -21,17 +21,9 @@ const CLIENT_ERRORS = [
   'Email and password are required',
   'Passwords do not match',
   'User already registered',
-  'Invalid role',
-  'Entity type is required for Landlord or Agent',
-  'Entity type must be individual or business',
-  'Agents must register as a business entity',
-  'Operating location is required',
-  'Number of properties is required',
-  'Business name is required',
-  'Plan is required for Landlord or Agent',
-  'Plan not found',
-  'Selected plan is not active',
-  'Selected plan is not valid for your role',
+  'Invalid or expired session. Please sign in with Google again.',
+  'Invalid token purpose',
+  'Registration already completed',
 ];
 
 
@@ -40,6 +32,7 @@ export const registerUser = async (req, res, next) => {
     const data = await registerUserService(req.body);
     return generateResponse(res, 201, true, 'Registered successfully', data);
   } catch (error) {
+    if (error.message === RENTER_ONLY_MESSAGE) return generateResponse(res, 403, false, error.message, null);
     if (CLIENT_ERRORS.includes(error.message)) {
       return generateResponse(res, 400, false, error.message, null);
     }
@@ -49,13 +42,31 @@ export const registerUser = async (req, res, next) => {
 
 
 // ── Google callback ─────────────────────────────────────────────────────────
-export const googleCallback = (req, res) => {
+export const googleCallback = async (req, res, next) => {
   const { user, isNew } = req.user; // set by passport strategy
 
   if (!isNew) {
-    // Existing user — issue real tokens, redirect to dashboard
-    const accessToken = user.generateAccessToken({ _id: user._id, role: user.role });
-    return res.redirect(`${clientUrl}/auth/google/success?token=${accessToken}&isNew=false`);
+    // Google sign-in is only for accounts that may log in on the website:
+    // never admins, deleted or profile-only accounts, suspended or unpaid accounts.
+    const blocked =
+      isAdminRole(user.role) ||
+      user.deletedAt ||
+      user.loginEnabled === false ||
+      ['suspended', 'pending_payment'].includes(user.accountStatus);
+
+    if (blocked) {
+      const target = new URL('/sign-in', clientUrl);
+      target.searchParams.set('googleError', '1');
+      return res.redirect(target.toString());
+    }
+
+    try {
+      // Existing user — new session, redirect to dashboard
+      const { accessToken } = await createSession(user);
+      return res.redirect(`${clientUrl}/auth/google/success?token=${accessToken}&isNew=false`);
+    } catch (error) {
+      return next(error);
+    }
   }
 
   // New user — issue a short-lived TEMP token for the role/plan step
@@ -75,25 +86,9 @@ export const completeGoogleRegister = async (req, res, next) => {
     const data = await completeGoogleRegisterService(req.body);
     return generateResponse(res, 200, true, 'Registration completed', data);
   } catch (error) {
+    if (error.message === RENTER_ONLY_MESSAGE) return generateResponse(res, 403, false, error.message, null);
     if (CLIENT_ERRORS.includes(error.message))
       return generateResponse(res, 400, false, error.message, null);
-    next(error);
-  }
-};
-
-
-// Manual confirm payment — for testing in Postman without real Stripe webhook
-export const confirmPayment = async (req, res, next) => {
-  try {
-    const { userId, stripeSessionId } = req.body;
-    if (!userId) return generateResponse(res, 400, false, 'userId is required', null);
-
-    const data = await confirmPaymentService({ userId, stripeSessionId });
-    return generateResponse(res, 200, true, 'Payment confirmed. Account is now active.', data);
-  } catch (error) {
-    if (error.message === 'User not found')         return generateResponse(res, 404, false, error.message, null);
-    if (error.message === 'Account already active') return generateResponse(res, 400, false, error.message, null);
-    if (error.message === 'Plan not found on user') return generateResponse(res, 400, false, error.message, null);
     next(error);
   }
 };
@@ -108,7 +103,7 @@ export const loginUser = async (req, res, next) => {
     if (error.message === 'Email and password are required') return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'User not found')                  return generateResponse(res, 404, false, error.message, null);
     if (error.message === 'Invalid password')                return generateResponse(res, 400, false, error.message, null);
-    if (error.message.includes('Payment pending'))           return generateResponse(res, 403, false, error.message, null);
+    if (error.message.includes('not active yet'))            return generateResponse(res, 403, false, error.message, null);
     if (error.message.includes('suspended'))                 return generateResponse(res, 403, false, error.message, null);
     next(error);
   }
@@ -155,25 +150,6 @@ export const verifyCode = async (req, res, next) => {
 };
 
 
-export const getRegistrationSession = async (req, res, next) => {
-  try {
-    const stripeSessionId = req.query.session_id || req.query.stripeSessionId;
-    const data = await getRegistrationSessionService({ stripeSessionId });
-    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
-    res.set('Surrogate-Control', 'no-store');
-    return generateResponse(res, 200, true, 'Registration session fetched successfully', data);
-  } catch (error) {
-    if (error.message === 'stripeSessionId is required') {
-      return generateResponse(res, 400, false, error.message, null);
-    }
-    if (error.message === 'Registration session not found') {
-      return generateResponse(res, 404, false, error.message, null);
-    }
-    next(error);
-  }
-};
 
 
 export const resetPassword = async (req, res, next) => {
@@ -206,7 +182,8 @@ export const changePassword = async (req, res, next) => {
 
 export const logoutUser = async (req, res, next) => {
   try {
-    await User.findByIdAndUpdate(req.user._id, { refreshToken: null });
+    // Ends only this device's session; other logged-in sessions are unaffected.
+    await revokeSession(req.user._id, req.sessionId);
     return generateResponse(res, 200, true, 'Logged out successfully', null);
   } catch (error) {
     next(error);

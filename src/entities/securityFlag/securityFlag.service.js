@@ -12,7 +12,6 @@ const populateFlag = (query) =>
       path: 'user',
       select: 'firstName lastName email role accountStatus profileImage subscription individual business',
       populate: [
-        { path: 'subscription.planId', select: 'name title price billingCycle' },
         { path: 'individual.operatingLocations', select: 'name' },
         { path: 'business.operatingLocations',   select: 'name' },
       ],

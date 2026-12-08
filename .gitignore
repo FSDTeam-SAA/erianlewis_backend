@@ -8,3 +8,6 @@ temp_auto_push.bat
 temp_interactive_push.bat
 config.bat
 
+
+# Files stored by STORAGE_DRIVER=local and multer temp files
+/uploads

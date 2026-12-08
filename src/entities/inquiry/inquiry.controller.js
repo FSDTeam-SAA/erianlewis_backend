@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../lib/types.js';
 import { generateResponse } from '../../lib/responseFormate.js';
 import {
   createInquiryService,
@@ -59,7 +60,7 @@ export const getLandlordInquiryById = async (req, res, next) => {
 export const replyToInquiry = async (req, res, next) => {
   try {
     const { message } = req.body;
-    const isAdmin = req.user.role === 'ADMIN';
+    const isAdmin = isAdminRole(req.user.role);
     const data = await replyToInquiryService(req.user._id, req.params.id, message, isAdmin);
     return generateResponse(res, 200, true, 'Reply sent successfully', data);
   } catch (error) {

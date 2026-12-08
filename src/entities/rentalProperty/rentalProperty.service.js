@@ -4,13 +4,44 @@ import User from "../auth/auth.model.js";
 import Category from "../category/category.model.js";
 import Island from "../island/island.model.js";
 import { createPaginationInfo } from "../../lib/pagination.js";
-import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
-import RoleType from "../../lib/types.js";
-import { createAuditLog } from "../auditLog/auditLog.helper.js";
+import { storeFile, removeFile } from "../../lib/storage.js";
+import { isAdminRole, OWNER_ROLES } from "../../lib/types.js";
 import { buildUsdPriceRange } from "../../lib/exchangeRates.js";
+import {
+  resolveOwnerFilterIds,
+  ownerSummary,
+  OWNER_POPULATE_SELECT,
+  OWNER_AGENCY_POPULATE,
+} from "../ownerProfile/ownerProfile.service.js";
 
-const CLOUDINARY_FOLDER = "rental-properties";
-const PAID_ROLES = [RoleType.LANDLORD, RoleType.AGENT];
+// createdBy with the fields needed for the `owner` summary (cards, property page).
+const OWNER_POPULATE = { path: "createdBy", select: OWNER_POPULATE_SELECT, populate: OWNER_AGENCY_POPULATE };
+const withOwner = (property) => {
+  if (!property) return property;
+  const json = typeof property.toJSON === "function" ? property.toJSON() : property;
+  return { ...json, owner: ownerSummary(json.createdBy) };
+};
+
+// About 1.1 km: enough for the area, not the house.
+const approx = (value) => (typeof value === "number" ? Math.round(value * 100) / 100 : value);
+
+// For listings with hideExactLocation, what the public may see of the location.
+const maskLocation = (listing) => {
+  if (!listing?.hideExactLocation) return listing;
+  const islandName = listing.address?.island?.name;
+  const area = [listing.address?.cityTown, islandName].filter(Boolean).join(", ");
+  const location = { ...(listing.location || {}) };
+  delete location.geo; // exact point
+  return {
+    ...listing,
+    address: { ...(listing.address || {}), streetNumber: "" },
+    location: { ...location, address: area, lat: approx(location.lat), lng: approx(location.lng), approximate: true },
+  };
+};
+const canSeeExactLocation = (listing, viewerId, viewerRole) =>
+  isAdminRole(viewerRole) || (viewerId && String(listing?.createdBy?._id || listing?.createdBy) === String(viewerId));
+
+const PHOTO_FOLDER = "rental-properties";
 
 const buildSearchFilter = async (search, date) => {
   const filter = {};
@@ -74,11 +105,11 @@ const uploadPhotos = async (files = []) => {
   const uploaded = [];
   for (const file of files) {
     const publicId = `rental-${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    const res = await cloudinaryUpload(file.path, publicId, CLOUDINARY_FOLDER);
-    if (!res || res === "file upload failed") throw new Error("Photo upload failed");
+    const res = await storeFile(file.path, { folder: PHOTO_FOLDER, publicId, originalName: file.originalname })
+      .catch(() => { throw new Error("Photo upload failed"); });
     uploaded.push({
-      url:          res.secure_url,
-      publicId:     res.public_id,
+      url:          res.url,
+      publicId:     res.publicId,
       originalName: file.originalname,
     });
   }
@@ -86,9 +117,7 @@ const uploadPhotos = async (files = []) => {
 };
 
 const deletePhotosByPublicIds = async (publicIds = []) => {
-  for (const id of publicIds) {
-    try { await cloudinary.uploader.destroy(id); } catch (_) {}
-  }
+  for (const id of publicIds) await removeFile(id);
 };
 
 /**
@@ -147,32 +176,10 @@ export const createRentalProperty = async (payload, files, userId) => {
   /** ✅ Build Geo Location */
   buildGeoFromLatLng(payload);
 
-  /** ✅ User Validation */
-  const user = await User.findById(userId).populate("subscription.planId");
-
+  /** ✅ Owner Validation: listings belong to a landlord, agency or agent */
+  const user = await User.findOne({ _id: userId, deletedAt: null }).select("role");
   if (!user) throw new Error("User not found");
-
-  /** ✅ Subscription Check */
-  if (PAID_ROLES.includes(user.role)) {
-    const plan = user.subscription?.planId;
-
-    if (!plan)
-      throw new Error(
-        "No active plan found. Please subscribe to a plan first"
-      );
-
-    if (plan.maxProperties !== null) {
-      const currentCount = await RentalProperty.countDocuments({
-        createdBy: userId,
-      });
-
-      if (currentCount >= plan.maxProperties) {
-        throw new Error(
-          `Property limit reached. Your ${plan.name} plan allows up to ${plan.maxProperties} properties. Please upgrade your plan to add more.`
-        );
-      }
-    }
-  }
+  if (!OWNER_ROLES.includes(user.role)) throw new Error("Listings can only belong to a landlord, agency or agent");
 
   /** ✅ Upload Photos */
   const photos = await uploadPhotos(files);
@@ -196,7 +203,7 @@ export const getAllRentalProperties = async ({
   page = 1, limit = 10, search, date, userId,
   island, status, type, listingType,
   minPrice, maxPrice, filterCurrency, bedrooms, bathrooms, petFriendly, amenities,
-  userRole,
+  userRole, owner,
 }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
@@ -205,7 +212,14 @@ export const getAllRentalProperties = async ({
 
   if (island) filter["address.island"] = island;
 
-  if (userRole === "ADMIN") {
+  // ?owner=<slug or id>: one landlord / agent, or an agency with its agents
+  if (owner && !userId) {
+    const ownerIds = await resolveOwnerFilterIds(owner);
+    if (!ownerIds) return { properties: [], paginationInfo: createPaginationInfo(numericPage, numericLimit, 0) };
+    filter.createdBy = { $in: ownerIds };
+  }
+
+  if (isAdminRole(userRole)) {
     if (status) filter.status = status;
   } else if (userId) {
     filter.createdBy = userId;
@@ -255,19 +269,23 @@ export const getAllRentalProperties = async ({
   const properties = await RentalProperty.find(filter)
     .populate("address.island", "name")
     .populate("basicInformation.propertyType", "name status")
-    .populate("createdBy", "firstName lastName email role")
+    .populate(OWNER_POPULATE)
     .sort({ createdAt: -1 })
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return { properties, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+  const exact = isAdminRole(userRole) || !!userId;
+  return {
+    properties: properties.map(withOwner).map((p) => (exact ? p : maskLocation(p))),
+    paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
+  };
 };
 
 
 /**
  * Get single property by ID — increments view count
  */
-export const getRentalPropertyById = async (id, userId = null) => {
+export const getRentalPropertyById = async (id, userId = null, userRole = null) => {
   const property = await RentalProperty.findByIdAndUpdate(
     id,
     { $inc: { views: 1 } },
@@ -275,26 +293,50 @@ export const getRentalPropertyById = async (id, userId = null) => {
   )
     .populate("address.island", "name")
     .populate("basicInformation.propertyType", "name status")
-    .populate("createdBy", "firstName lastName email role phone");
+    .populate({ ...OWNER_POPULATE, select: `${OWNER_POPULATE_SELECT} phone` });
 
   if (!property) throw new Error("Rental property not found");
 
   // block public/other users from seeing disabled listings; owner can still see their own
   if (property.status === "disabled") {
-    const isOwner = userId && property.createdBy._id.toString() === userId.toString();
-    if (!isOwner) throw new Error("Rental property not found");
+    const isOwner = userId && property.createdBy?._id?.toString() === userId.toString();
+    if (!isOwner && !isAdminRole(userRole)) throw new Error("Rental property not found");
   }
 
-  return property;
+  const result = withOwner(property);
+  return canSeeExactLocation(result, userId, userRole) ? result : maskLocation(result);
 };
 
 
-export const updateRentalProperty = async ({ id, payload, files, replacePhotos = false, userId, userRole }) => {
+// Fields an update may never set directly (owner changes go through the admin owner endpoint).
+const PROTECTED_UPDATE_FIELDS = ["_id", "createdBy", "createdByRole", "photos", "views", "createdAt", "updatedAt", "__v", "removePhotos"];
+
+export const updateRentalProperty = async ({ id, payload, files, replacePhotos = false, removePhotos = [], retainedPhotoUrls, userId, userRole }) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
 
-  if (userRole !== "ADMIN" && userId && property.createdBy.toString() !== userId.toString()) {
+  if (!isAdminRole(userRole) && userId && property.createdBy.toString() !== userId.toString()) {
     throw new Error("You are not authorized to update this property");
+  }
+
+  for (const field of PROTECTED_UPDATE_FIELDS) delete payload[field];
+  // "disabled" is an admin decision: an owner can neither set it nor lift it.
+  if (!isAdminRole(userRole) && payload.status !== undefined
+    && (payload.status === "disabled" || property.status === "disabled")) {
+    delete payload.status;
+  }
+
+  // Remove chosen photos (by publicId or url). retainedPhotoUrls is the opposite:
+  // the photos to keep (sent by the website's owner form); every other photo goes.
+  const toRemove = new Set((Array.isArray(removePhotos) ? removePhotos : []).map(String));
+  if (Array.isArray(retainedPhotoUrls)) {
+    const keep = new Set(retainedPhotoUrls.map(String));
+    (property.photos || []).filter((p) => !keep.has(String(p.url))).forEach((p) => toRemove.add(String(p.publicId)));
+  }
+  if (toRemove.size) {
+    const removed = (property.photos || []).filter((p) => toRemove.has(String(p.publicId)) || toRemove.has(String(p.url)));
+    property.photos = (property.photos || []).filter((p) => !removed.includes(p));
+    await deletePhotosByPublicIds(removed.map((p) => p.publicId));
   }
 
   const newPhotos = await uploadPhotos(files || []);
@@ -312,8 +354,8 @@ export const updateRentalProperty = async ({ id, payload, files, replacePhotos =
     payload.basicInformation.propertyType = category._id;
   }
 
-  // Auto-build geo from lat/lng
-  buildGeoFromLatLng(payload);
+  // Auto-build geo from lat/lng when the location is changed
+  if (payload.location) buildGeoFromLatLng(payload);
 
   const deepMerge = (target, source) => {
     for (const key of Object.keys(source || {})) {
@@ -330,10 +372,10 @@ export const updateRentalProperty = async ({ id, payload, files, replacePhotos =
   deepMerge(property, payload);
   await property.save();
 
-  return RentalProperty.findById(id)
+  return withOwner(await RentalProperty.findById(id)
     .populate("address.island", "name")
     .populate("basicInformation.propertyType", "name status")
-    .populate("createdBy", "firstName lastName email role");
+    .populate(OWNER_POPULATE));
 };
 
 
@@ -360,12 +402,17 @@ export const deleteRentalProperty = async (id, userId) => {
  * Admin — get all listings with filters: search, island, status, type
  */
 export const adminGetAllListingsService = async ({
-  page = 1, limit = 10, search, island, status, type, date, listingType,
+  page = 1, limit = 10, search, island, status, type, date, listingType, owner,
 }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = await buildSearchFilter(search, date);
+  if (owner) {
+    const ownerIds = await resolveOwnerFilterIds(owner);
+    if (!ownerIds) return { properties: [], paginationInfo: createPaginationInfo(numericPage, numericLimit, 0) };
+    filter.createdBy = { $in: ownerIds };
+  }
 
   if (island)      filter["address.island"] = island;
   if (status)      filter.status            = status;
@@ -381,32 +428,49 @@ export const adminGetAllListingsService = async ({
   const properties = await RentalProperty.find(filter)
     .populate("address.island", "name")
     .populate("basicInformation.propertyType", "name status")
-    .populate("createdBy", "firstName lastName email role profileImage")
+    .populate({ ...OWNER_POPULATE, select: `${OWNER_POPULATE_SELECT} profileImage` })
     .sort({ createdAt: -1 })
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return { properties, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+  return { properties: properties.map(withOwner), paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+};
+
+
+/**
+ * Admin — move a listing to another landlord / agency / agent.
+ */
+export const changeListingOwnerService = async (id, ownerId) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new Error("Rental property not found");
+  const property = await RentalProperty.findById(id);
+  if (!property) throw new Error("Rental property not found");
+  if (!ownerId || !mongoose.Types.ObjectId.isValid(ownerId)) throw new Error("Owner not found");
+  const owner = await User.findOne({ _id: ownerId, role: { $in: OWNER_ROLES }, deletedAt: null }).select("role");
+  if (!owner) throw new Error("Owner not found");
+
+  if (String(property.createdBy) !== String(owner._id)) {
+    property.createdBy = owner._id;
+    property.createdByRole = owner.role;
+    await property.save(); // logged in the activity log (createdBy before / after)
+  }
+
+  return withOwner(await RentalProperty.findById(id)
+    .populate("address.island", "name")
+    .populate("basicInformation.propertyType", "name status")
+    .populate(OWNER_POPULATE));
 };
 
 
 /**
  * Admin — disable a listing
  */
-export const disableListingService = async (id, adminId, adminEmail) => {
+export const disableListingService = async (id) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
   if (property.status === "disabled") throw new Error("Property is already disabled");
 
   property.status = "disabled";
   await property.save();
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: "ADMIN" },
-    action:  "listing_disabled",
-    entity:  { type: "property", id, label: property.basicInformation?.propertyTitle || "" },
-    details: {},
-  });
 
   return property;
 };
@@ -415,20 +479,13 @@ export const disableListingService = async (id, adminId, adminEmail) => {
 /**
  * Admin — enable a listing
  */
-export const enableListingService = async (id, adminId, adminEmail) => {
+export const enableListingService = async (id) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
   if (property.status === "active") throw new Error("Property is already active");
 
   property.status = "active";
   await property.save();
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: "ADMIN" },
-    action:  "listing_enabled",
-    entity:  { type: "property", id, label: property.basicInformation?.propertyTitle || "" },
-    details: {},
-  });
 
   return property;
 };
@@ -437,20 +494,13 @@ export const enableListingService = async (id, adminId, adminEmail) => {
 /**
  * Admin — delete any listing
  */
-export const adminDeleteListingService = async (id, adminId, adminEmail) => {
+export const adminDeleteListingService = async (id) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
 
   const publicIds = (property.photos || []).map((p) => p.publicId);
   await deletePhotosByPublicIds(publicIds);
   await RentalProperty.findByIdAndDelete(id);
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: "ADMIN" },
-    action:  "listing_deleted",
-    entity:  { type: "property", id, label: property.basicInformation?.propertyTitle || "" },
-    details: {},
-  });
 
   return true;
 };
@@ -471,11 +521,17 @@ export const getRentalPropertiesForMap = async ({
   bathrooms,
   petFriendly,
   amenities,
+  owner,
 }) => {
   const filter = await buildSearchFilter(search, date);
 
   /** ✅ Filters */
   if (userId) filter.createdBy = userId;
+  else if (owner) {
+    const ownerIds = await resolveOwnerFilterIds(owner);
+    if (!ownerIds) return { pins: [] };
+    filter.createdBy = { $in: ownerIds };
+  }
   if (island) filter["address.island"] = island;
   // owners can see all their own listings; public only sees active
   if (!userId) filter.status = "active";
@@ -528,15 +584,17 @@ export const getRentalPropertiesForMap = async ({
     .select(
       "_id basicInformation.propertyTitle basicInformation.monthlyRent " +
         "basicInformation.preferredCurrency listingType " +
-        "location address propertyDetails.bedrooms propertyDetails.bathrooms photos"
+        "location address propertyDetails.bedrooms propertyDetails.bathrooms photos hideExactLocation createdBy"
     )
     .populate("address.island", "name")
     .lean();
 
   /** ✅ Transform Response */
   return {
-    pins: pins.map((p) => {
-      const coordinates = p.location?.geo?.coordinates || [];
+    pins: pins.map((raw) => {
+      const p = userId ? raw : maskLocation(raw);
+      const coordinates = p.location?.geo?.coordinates || raw.location?.geo?.coordinates || [];
+      const hidden = !userId && raw.hideExactLocation;
 
       return {
         _id: p._id,
@@ -549,8 +607,9 @@ export const getRentalPropertiesForMap = async ({
         /** ✅ CLEAN LOCATION */
         location: {
           address: p.location?.address, // NEW FIELD USED
-          lat: p.location?.lat ?? coordinates[1] ?? null,
-          lng: p.location?.lng ?? coordinates[0] ?? null,
+          lat: p.location?.lat ?? (hidden ? approx(coordinates[1]) : coordinates[1]) ?? null,
+          lng: p.location?.lng ?? (hidden ? approx(coordinates[0]) : coordinates[0]) ?? null,
+          approximate: !!hidden,
         },
 
         /** ✅ ADDRESS (MANUAL INPUT) */
@@ -573,18 +632,12 @@ export const getRentalPropertiesForMap = async ({
 /**
  * Admin — bulk disable listings
  */
-export const bulkDisableListingsService = async (ids, adminId, adminEmail) => {
+export const bulkDisableListingsService = async (ids) => {
   if (!ids?.length) throw new Error('No listing IDs provided');
   const result = await RentalProperty.updateMany(
     { _id: { $in: ids }, status: { $ne: 'disabled' } },
     { $set: { status: 'disabled' } }
   );
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'listing_disabled',
-    entity:  { type: 'property', id: ids.join(','), label: `Bulk disable (${ids.length} listings)` },
-    details: { count: result.modifiedCount },
-  });
   return { modifiedCount: result.modifiedCount };
 };
 
@@ -592,18 +645,12 @@ export const bulkDisableListingsService = async (ids, adminId, adminEmail) => {
 /**
  * Admin — bulk enable listings
  */
-export const bulkEnableListingsService = async (ids, adminId, adminEmail) => {
+export const bulkEnableListingsService = async (ids) => {
   if (!ids?.length) throw new Error('No listing IDs provided');
   const result = await RentalProperty.updateMany(
     { _id: { $in: ids }, status: { $ne: 'active' } },
     { $set: { status: 'active' } }
   );
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'listing_enabled',
-    entity:  { type: 'property', id: ids.join(','), label: `Bulk enable (${ids.length} listings)` },
-    details: { count: result.modifiedCount },
-  });
   return { modifiedCount: result.modifiedCount };
 };
 
@@ -611,14 +658,8 @@ export const bulkEnableListingsService = async (ids, adminId, adminEmail) => {
 /**
  * Admin — bulk delete listings
  */
-export const bulkDeleteListingsService = async (ids, adminId, adminEmail) => {
+export const bulkDeleteListingsService = async (ids) => {
   if (!ids?.length) throw new Error('No listing IDs provided');
   const result = await RentalProperty.deleteMany({ _id: { $in: ids } });
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'listing_deleted',
-    entity:  { type: 'property', id: ids.join(','), label: `Bulk delete (${ids.length} listings)` },
-    details: { count: result.deletedCount },
-  });
   return { deletedCount: result.deletedCount };
 };

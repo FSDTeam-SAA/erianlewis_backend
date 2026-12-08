@@ -1,6 +1,5 @@
 import Settings from './settings.model.js';
-import cloudinary, { cloudinaryUpload } from '../../lib/cloudinaryUpload.js';
-import { createAuditLog } from '../auditLog/auditLog.helper.js';
+import { storeFile, removeFile } from '../../lib/storage.js';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -42,13 +41,6 @@ const assertValidSection = (section) => {
   }
 };
 
-const auditLog = (adminId, action, section) =>
-  createAuditLog({
-    actor:   { userId: adminId, email: '', role: 'ADMIN' },
-    action,
-    entity:  { type: 'platform_config', id: null, label: section },
-    details: { section },
-  });
 
 // ─── Shared section upsert logic ──────────────────────────────────────────────
 
@@ -90,16 +82,16 @@ const applySectionUpdate = async (doc, section, body, files) => {
     const textContent = body[`${section}Text`] || body.content;
 
     if (pdfFile) {
-      // Delete old PDF from Cloudinary if exists
+      // Delete the old PDF if there is one
       if (doc[section]?.pdfPublicId) {
-        await cloudinary.uploader.destroy(doc[section].pdfPublicId, { resource_type: 'raw' }).catch(() => {});
+        await removeFile(doc[section].pdfPublicId, { resourceType: 'raw' });
       }
       const publicId = `legal-${section}-${Date.now()}`;
-      const result   = await cloudinaryUpload(pdfFile.path, publicId, 'legal-docs');
-      if (!result?.url) throw new Error(`PDF upload failed for ${section}`);
+      const result   = await storeFile(pdfFile.path, { folder: 'legal-docs', publicId, originalName: pdfFile.originalname })
+        .catch(() => { throw new Error(`PDF upload failed for ${section}`); });
 
       doc[section] = {
-        content: '', pdfUrl: result.url, pdfPublicId: result.public_id,
+        content: '', pdfUrl: result.url, pdfPublicId: result.publicId,
         inputType: 'pdf', isConfigured: true,
       };
       doc.markModified(section);
@@ -107,7 +99,7 @@ const applySectionUpdate = async (doc, section, body, files) => {
     } else if (textContent !== undefined) {
       // If switching from PDF to text, delete old PDF
       if (doc[section]?.pdfPublicId) {
-        await cloudinary.uploader.destroy(doc[section].pdfPublicId, { resource_type: 'raw' }).catch(() => {});
+        await removeFile(doc[section].pdfPublicId, { resourceType: 'raw' });
       }
       doc[section] = {
         content: textContent, pdfUrl: '', pdfPublicId: '',
@@ -145,7 +137,6 @@ export const upsertSettingsService = async (adminId, body, files) => {
 
   doc.updatedBy = adminId;
   await doc.save();
-  await auditLog(adminId, 'config_upserted', 'all');
 
   return doc.populate('updatedBy', 'firstName lastName email');
 };
@@ -159,7 +150,6 @@ export const upsertSettingsSectionService = async (adminId, section, body, files
 
   doc.updatedBy = adminId;
   await doc.save();
-  await auditLog(adminId, 'config_upserted', section);
 
   return doc[section];
 };
@@ -170,16 +160,15 @@ export const deleteSettingsSectionService = async (adminId, section) => {
 
   const doc = await getOrCreate();
 
-  // Purge Cloudinary PDF if legal section
+  // Delete the stored PDF of a legal section
   if (LEGAL_SECTIONS.includes(section) && doc[section]?.pdfPublicId) {
-    await cloudinary.uploader.destroy(doc[section].pdfPublicId, { resource_type: 'raw' }).catch(() => {});
+    await removeFile(doc[section].pdfPublicId, { resourceType: 'raw' });
   }
 
   doc[section] = SECTION_DEFAULTS[section];
   doc.markModified(section);
   doc.updatedBy = adminId;
   await doc.save();
-  await auditLog(adminId, 'config_deleted', section);
 
   return { message: `Section "${section}" has been reset to defaults.` };
 };

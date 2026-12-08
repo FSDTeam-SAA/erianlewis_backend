@@ -14,7 +14,7 @@ const router = express.Router();
 router.get('/', getAllCategories);
 
 // Admin
-router.get  ('/admin',    verifyToken,  adminGetAllCategories);
+router.get  ('/admin',    verifyToken, adminMiddleware, adminGetAllCategories);
 router.post ('/admin',    verifyToken, adminMiddleware, createCategory);
 router.put  ('/admin/:id',verifyToken, adminMiddleware, updateCategory);
 router.delete('/admin/:id',verifyToken, adminMiddleware, deleteCategory);

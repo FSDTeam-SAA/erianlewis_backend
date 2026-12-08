@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import auditPlugin from "../auditLog/auditLog.plugin.js";
 import { convertToUsd, getUsdRates } from "../../lib/exchangeRates.js";
 
 const { Schema } = mongoose;
@@ -190,11 +191,15 @@ const RentalPropertySchema = new Schema(
     unitDetails:             { type: [UnitDetailSchema],            default: []   },
     photos:                  { type: [PhotoSchema],                 default: []   },
 
+    // When true the public sees only an approximate location (about 1 km) and no
+    // street address; the owner and admins still see the exact pin.
+    hideExactLocation:       { type: Boolean, default: false },
+
     // owner — LANDLORD or AGENT who created this property
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     createdByRole: {
       type: String,
-      enum: ["USER", "LANDLORD", "AGENT", "ADMIN"],
+      enum: ["USER", "LANDLORD", "AGENCY", "AGENT", "ADMIN", "SUPER_ADMIN"],
       default: null,
     },
 
@@ -222,6 +227,7 @@ const RentalPropertySchema = new Schema(
 // 2dsphere index for geo queries on location.geo
 RentalPropertySchema.index({ "location.geo": "2dsphere" });
 RentalPropertySchema.index({ "basicInformation.priceUsd": 1 });
+RentalPropertySchema.index({ createdBy: 1, status: 1 }); // owner filter, profile pages
 
 RentalPropertySchema.pre("save", async function setPriceUsd(next) {
   if (
@@ -242,9 +248,17 @@ RentalPropertySchema.pre("save", async function setPriceUsd(next) {
     if (priceUsd !== null) {
       this.basicInformation.priceUsd = priceUsd;
     }
-  } catch (_) {}
+  } catch (_) { /* price conversion is best-effort */ }
 
   return next();
+});
+
+// Activity log: record every admin create / update / delete on listings.
+RentalPropertySchema.plugin(auditPlugin, {
+  entityType: 'property',
+  label: (doc) => doc?.basicInformation?.propertyTitle || '',
+  // derived or counter fields — changes to these alone are not logged
+  ignore: ['views', 'basicInformation.priceUsd', 'location.geo'],
 });
 
 const RentalProperty =

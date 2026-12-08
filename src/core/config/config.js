@@ -35,8 +35,5 @@ export const googleClientSecret = process.env.GOOGLE_CLIENT_SECRECT;
 export const serverUrl = process.env.SERVER_URL;
 
 
-// Stripe / client config
-export const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
-  // ← add this
-export const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+// Website (client) URL
 export const clientUrl = process.env.FRONTEND_URL || 'http://localhost:3000';

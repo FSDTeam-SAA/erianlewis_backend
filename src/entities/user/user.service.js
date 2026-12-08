@@ -1,8 +1,10 @@
 import { createFilter, createPaginationInfo } from "../../lib/pagination.js";
-import { createAuditLog } from '../auditLog/auditLog.helper.js';
-import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
+import { storeFile, removeFile, publicIdFromUrl } from "../../lib/storage.js";
 import User from "../auth/auth.model.js";
-import RoleType from "../../lib/types.js";
+import RoleType, { ADMIN_ROLES, isAdminRole, isOwnerRole } from "../../lib/types.js";
+import { deleteOwnerProfileService } from "../ownerProfile/ownerProfile.service.js";
+import RentalProperty from "../rentalProperty/rentalProperty.model.js";
+import { revokeAllSessions } from "../../lib/session.js";
 import fs from "fs";
 
 
@@ -25,7 +27,8 @@ export const getAllUsers = async ({ page = 1, limit = 10, search, date }) => {
 // Get all admins
 export const getAllAdmins = async ({ page = 1, limit = 10, search, date }) => {
   const filter = createFilter(search, date);
-  filter.role = RoleType.ADMIN;
+  filter.role = { $in: ADMIN_ROLES };
+  filter.deletedAt = null;
 
   const totalAdmins = await User.countDocuments(filter);
   const admins = await User.find(filter)
@@ -46,7 +49,6 @@ export const getAllLandlords = async ({ page = 1, limit = 10, search, date }) =>
   const totalLandlords = await User.countDocuments(filter);
   const landlords = await User.find(filter)
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken")
-    .populate("subscription.planId", "name title price billingCycle maxProperties")
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(limit);
@@ -63,7 +65,6 @@ export const getAllAgents = async ({ page = 1, limit = 10, search, date }) => {
   const totalAgents = await User.countDocuments(filter);
   const agents = await User.find(filter)
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken")
-    .populate("subscription.planId", "name title price billingCycle maxProperties")
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(limit);
@@ -75,8 +76,7 @@ export const getAllAgents = async ({ page = 1, limit = 10, search, date }) => {
 // Get user by ID
 export const getUserById = async (userId) => {
   const user = await User.findById(userId)
-    .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken")
-    .populate("subscription.planId", "name title price billingCycle maxProperties displayFeatures");
+    .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
   if (!user) throw new Error('User not found');
   return user;
 };
@@ -135,35 +135,69 @@ export const deleteUser = async (userId, currentPassword) => {
 // Admin — get user by ID
 export const adminGetUserById = async (userId) => {
   const user = await User.findById(userId)
-    .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken")
-    .populate("subscription.planId", "name title price billingCycle maxProperties displayFeatures");
+    .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
   if (!user) throw new Error('User not found');
   return user;
 };
 
 
-// Admin — update any user
-export const adminUpdateUser = async ({ id, ...updateData }) => {
-  const updatedUser = await User.findByIdAndUpdate(id, updateData, {
-    new: true, runValidators: true,
-  }).select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
+// Fields an admin may change on a non-admin account via PUT /user/:id.
+// Role, account status, sessions and subscription fields are changed only
+// through their dedicated endpoints.
+const ADMIN_EDITABLE_USER_FIELDS = [
+  'firstName', 'lastName', 'phone', 'email', 'username', 'dob', 'gender',
+  'bio', 'address', 'language', 'entityType', 'individual', 'business',
+];
+export const MIN_PASSWORD_LENGTH = 8;
 
-  if (!updatedUser) throw new Error('User not found');
-  return updatedUser;
+// Admin — update any (non-admin) user
+export const adminUpdateUser = async ({ id, password, ...updateData }) => {
+  const user = await User.findOne({ _id: id, deletedAt: null });
+  if (!user) throw new Error('User not found');
+  if (isAdminRole(user.role)) throw new Error('Admin accounts can only be changed from admin management');
+
+  for (const field of ADMIN_EDITABLE_USER_FIELDS) {
+    if (updateData[field] !== undefined) user.set(field, updateData[field]);
+  }
+
+  if (updateData.email !== undefined) {
+    const email = String(updateData.email).trim();
+    if (!email) throw new Error('Email is required');
+    const emailTaken = await User.findOne({ email, _id: { $ne: id } });
+    if (emailTaken) throw new Error('Email already in use');
+    user.email = email;
+  }
+
+  if (password !== undefined && password !== '') {
+    if (String(password).length < MIN_PASSWORD_LENGTH) {
+      throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+    }
+    user.password = String(password); // hashed by the pre-save hook
+  }
+
+  await user.save(); // runs validators and the password hook
+
+  // A password set by an admin signs the user out on every device.
+  if (password !== undefined && password !== "") await revokeAllSessions(user._id);
+
+  return User.findById(id).select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
 };
 
 
-// Admin — delete any user
-export const adminDeleteUser = async (userId, adminId, adminEmail) => {
+// Admin — delete any (non-admin) user.
+// Landlord / agency / agent profiles are soft deleted (record kept, refused while they
+// still have listings); renter accounts are removed as before.
+export const adminDeleteUser = async (userId) => {
+  const target = await User.findOne({ _id: userId, deletedAt: null }).select('role');
+  if (!target) throw new Error('User not found');
+  if (isAdminRole(target.role)) throw new Error('Admin accounts can only be changed from admin management');
+  if (isOwnerRole(target.role)) {
+    await deleteOwnerProfileService(userId);
+    return true;
+  }
+
   const deletedUser = await User.findByIdAndDelete(userId);
   if (!deletedUser) throw new Error('User not found');
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'account_deleted',
-    entity:  { type: 'user', id: userId, label: deletedUser.email },
-    details: { userName: `${deletedUser.firstName} ${deletedUser.lastName}` },
-  });
 
   return true;
 };
@@ -178,12 +212,11 @@ export const createAvatarProfile = async (id, files) => {
   const sanitizedTitle = `${userFound._id}-${Date.now()}`;
 
   try {
-    const cloudinaryResult = await cloudinaryUpload(profileImage.path, sanitizedTitle, "user-profile");
-    if (!cloudinaryResult?.url) throw new Error('Cloudinary upload failed');
+    const stored = await storeFile(profileImage.path, { folder: "user-profile", publicId: sanitizedTitle, originalName: profileImage.originalname });
 
     const updatedUser = await User.findByIdAndUpdate(
       id,
-      { profileImage: cloudinaryResult.url },
+      { profileImage: stored.url },
       { new: true }
     ).select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
 
@@ -203,14 +236,10 @@ export const updateAvatarProfile = async (id, files) => {
 
   const profileImage = files.profileImage[0];
 
-  if (userFound.profileImage) {
-    const publicId = userFound.profileImage.split('/').slice(-2).join('/').split('.')[0];
-    await cloudinary.uploader.destroy(publicId).catch(() => {});
-  }
+  if (userFound.profileImage) await removeFile(publicIdFromUrl(userFound.profileImage));
 
   const sanitizedTitle = `${userFound._id}-${Date.now()}`;
-  const imgUrl = await cloudinaryUpload(profileImage.path, sanitizedTitle, "user-profile");
-  if (imgUrl === "file upload failed") throw new Error('File upload failed');
+  const imgUrl = await storeFile(profileImage.path, { folder: "user-profile", publicId: sanitizedTitle, originalName: profileImage.originalname });
 
   const updatedUser = await User.findByIdAndUpdate(id, { profileImage: imgUrl.url }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -225,9 +254,7 @@ export const deleteAvatarProfile = async (id) => {
   if (!userFound) throw new Error('User not found');
   if (!userFound.profileImage) throw new Error('No profile image to delete');
 
-  const publicId = userFound.profileImage.split('/').slice(-2).join('/').split('.')[0];
-  const result = await cloudinary.uploader.destroy(publicId);
-  if (result.result !== 'ok') throw new Error(`Cloudinary deletion failed: ${result.result}`);
+  await removeFile(publicIdFromUrl(userFound.profileImage));
 
   const updatedUser = await User.findByIdAndUpdate(id, { profileImage: '' }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -244,8 +271,7 @@ export const createMultipleAvatar = async (id, files) => {
 
   const imageUrls = await Promise.all(files.multiProfileImage.map(async (image, index) => {
     const sanitizedTitle = `${userFound._id}-multi-${Date.now()}-${index}`;
-    const imgUrl = await cloudinaryUpload(image.path, sanitizedTitle, "user-profile");
-    if (imgUrl === "file upload failed") throw new Error('File upload failed');
+    const imgUrl = await storeFile(image.path, { folder: "user-profile", publicId: sanitizedTitle, originalName: image.originalname });
     return imgUrl.url;
   }));
 
@@ -264,8 +290,7 @@ export const updateMultipleAvatar = async (id, files) => {
 
   const imageUrls = await Promise.all(files.multiProfileImage.map(async (image, index) => {
     const sanitizedTitle = `${userFound._id}-multi-${Date.now()}-${index}`;
-    const imgUrl = await cloudinaryUpload(image.path, sanitizedTitle, "user-profile");
-    if (imgUrl === "file upload failed") throw new Error('File upload failed');
+    const imgUrl = await storeFile(image.path, { folder: "user-profile", publicId: sanitizedTitle, originalName: image.originalname });
     return imgUrl.url;
   }));
 
@@ -282,10 +307,7 @@ export const deleteMultipleAvatar = async (id) => {
   if (!userFound) throw new Error('User not found');
   if (!userFound.multiProfileImage?.length) throw new Error('No profile images to delete');
 
-  const publicIds = userFound.multiProfileImage.map(
-    (image) => image.split('/').slice(-2).join('/').split('.')[0]
-  );
-  await Promise.all(publicIds.map((publicId) => cloudinary.uploader.destroy(publicId).catch(() => {})));
+  await Promise.all(userFound.multiProfileImage.map((image) => removeFile(publicIdFromUrl(image))));
 
   const updatedUser = await User.findByIdAndUpdate(id, { multiProfileImage: [] }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -301,8 +323,7 @@ export const createUserPDF = async (id, files) => {
   if (!files?.userPDF?.length) throw new Error('PDF file is required');
 
   const sanitizedTitle = `${userFound._id}-pdf-${Date.now()}`;
-  const pdfUrl = await cloudinaryUpload(files.userPDF[0].path, sanitizedTitle, "user-pdf");
-  if (pdfUrl === "file upload failed") throw new Error('File upload failed');
+  const pdfUrl = await storeFile(files.userPDF[0].path, { folder: "user-pdf", publicId: sanitizedTitle, originalName: files.userPDF[0].originalname });
 
   const updatedUser = await User.findByIdAndUpdate(id, { pdfFile: pdfUrl.url }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -318,8 +339,7 @@ export const updateUserPDF = async (id, files) => {
   if (!files?.userPDF?.length) throw new Error('PDF file is required');
 
   const sanitizedTitle = `${userFound._id}-pdf-${Date.now()}`;
-  const pdfUrl = await cloudinaryUpload(files.userPDF[0].path, sanitizedTitle, "user-pdf");
-  if (pdfUrl === "file upload failed") throw new Error('File upload failed');
+  const pdfUrl = await storeFile(files.userPDF[0].path, { folder: "user-pdf", publicId: sanitizedTitle, originalName: files.userPDF[0].originalname });
 
   const updatedUser = await User.findByIdAndUpdate(id, { pdfFile: pdfUrl.url }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -334,8 +354,7 @@ export const deleteUserPDF = async (id) => {
   if (!userFound) throw new Error('User not found');
   if (!userFound.pdfFile) throw new Error('No PDF file to delete');
 
-  const publicId = userFound.pdfFile.split('/').slice(-2).join('/').split('.')[0];
-  await cloudinary.uploader.destroy(publicId).catch(() => {});
+  await removeFile(publicIdFromUrl(userFound.pdfFile), { resourceType: 'raw' });
 
   const updatedUser = await User.findByIdAndUpdate(id, { pdfFile: null }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -352,7 +371,7 @@ export const getAllAccountsService = async ({ page = 1, limit = 10, search, role
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
-  const filter = { role: { $ne: RoleType.ADMIN } }; // exclude admins from accounts table
+  const filter = { role: { $nin: ADMIN_ROLES }, deletedAt: null }; // exclude admins and deleted accounts
 
   // search by name or email
   if (search) {
@@ -364,7 +383,7 @@ export const getAllAccountsService = async ({ page = 1, limit = 10, search, role
   }
 
   // filter by role (USER / LANDLORD / AGENT)
-  if (role && Object.values(RoleType).includes(role) && role !== RoleType.ADMIN) {
+  if (role && Object.values(RoleType).includes(role) && !isAdminRole(role)) {
     filter.role = role;
   }
 
@@ -382,53 +401,63 @@ export const getAllAccountsService = async ({ page = 1, limit = 10, search, role
   const total = await User.countDocuments(filter);
   const accounts = await User.find(filter)
     .select('-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken')
-    .populate('subscription.planId', 'name title price billingCycle maxProperties')
     .populate('individual.operatingLocations', 'name')
     .populate('business.operatingLocations',   'name')
     .sort({ createdAt: -1 })
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return { accounts, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+  // Number of listings each account owns (shown in the accounts table)
+  const counts = await RentalProperty.aggregate([
+    { $match: { createdBy: { $in: accounts.map((a) => a._id) } } },
+    { $group: { _id: '$createdBy', count: { $sum: 1 } } },
+  ]);
+  const countById = new Map(counts.map((c) => [String(c._id), c.count]));
+
+  return {
+    accounts: accounts.map((a) => ({ ...a.toJSON(), listingCount: countById.get(String(a._id)) || 0 })),
+    paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
+  };
 };
 
 
 // Admin — Suspend a user
-export const suspendUserService = async (userId, adminId, adminEmail) => {
+export const suspendUserService = async (userId) => {
   const user = await User.findById(userId);
   if (!user) throw new Error('User not found');
-  if (user.role === RoleType.ADMIN) throw new Error('Cannot suspend an admin');
+  if (isAdminRole(user.role)) throw new Error('Cannot suspend an admin');
   if (user.accountStatus === 'suspended') throw new Error('User is already suspended');
 
   user.accountStatus = 'suspended';
   await user.save({ validateBeforeSave: false });
 
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'account_suspended',
-    entity:  { type: 'user', id: userId, label: user.email },
-    details: { userName: `${user.firstName} ${user.lastName}` },
-  });
-
   return user;
 };
 
 
+// Admin — Activate an account that is waiting for payment or suspended.
+// Never runs automatically: an admin decides account by account.
+export const activateUserService = async (userId) => {
+  const user = await User.findOne({ _id: userId, deletedAt: null });
+  if (!user) throw new Error('User not found');
+  if (isAdminRole(user.role)) throw new Error('Admin accounts can only be changed from admin management');
+  if (!['pending_payment', 'suspended'].includes(user.accountStatus)) throw new Error('Account is already active');
+
+  user.accountStatus = 'active';
+  await user.save({ validateBeforeSave: false });
+
+  return User.findById(userId).select('-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken');
+};
+
+
 // Admin — Unsuspend a user
-export const unsuspendUserService = async (userId, adminId, adminEmail) => {
+export const unsuspendUserService = async (userId) => {
   const user = await User.findById(userId);
   if (!user) throw new Error('User not found');
   if (user.accountStatus !== 'suspended') throw new Error('User is not suspended');
 
   user.accountStatus = 'active';
   await user.save({ validateBeforeSave: false });
-
-  await createAuditLog({
-    actor:   { userId: adminId, email: adminEmail, role: 'ADMIN' },
-    action:  'account_activated',
-    entity:  { type: 'user', id: userId, label: user.email },
-    details: { userName: `${user.firstName} ${user.lastName}` },
-  });
 
   return user;
 };

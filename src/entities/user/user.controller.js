@@ -22,7 +22,25 @@ import {
   getAllAccountsService,
   suspendUserService,
   unsuspendUserService,
+  activateUserService,
 } from "./user.service.js";
+
+// Maps admin user-management errors to HTTP status codes.
+const adminUserErrorStatus = (error) => {
+  if (Number.isInteger(error?.status)) return error.status; // OwnerProfileError
+  const message = error?.message || "";
+  if (message === "User not found") return 404;
+  if (message === "Account is already active") return 400;
+  if (message.startsWith("Admin accounts can only")) return 403;
+  if (
+    message === "Email already in use" ||
+    message === "Email is required" ||
+    message.startsWith("Password must be") ||
+    error?.name === "ValidationError" ||
+    error?.name === "CastError"
+  ) return 400;
+  return 500;
+};
 
 
 export const getAllUsersController = async (req, res) => {
@@ -125,7 +143,7 @@ export const adminUpdateUserController = async (req, res) => {
     const updatedUser = await adminUpdateUser({ id: req.params.id, ...req.body });
     generateResponse(res, 200, true, "User updated successfully", updatedUser);
   } catch (error) {
-    const status = error.message === 'User not found' ? 404 : 500;
+    const status = adminUserErrorStatus(error);
     generateResponse(res, status, false, error.message || "Failed to update user", null);
   }
 };
@@ -135,7 +153,7 @@ export const adminDeleteUserController = async (req, res) => {
     await adminDeleteUser(req.params.id, req.user._id, req.user.email);
     generateResponse(res, 200, true, "User deleted successfully", null);
   } catch (error) {
-    const status = error.message === 'User not found' ? 404 : 500;
+    const status = adminUserErrorStatus(error);
     generateResponse(res, status, false, error.message || "Failed to delete user", null);
   }
 };
@@ -268,6 +286,19 @@ export const unsuspendUserController = async (req, res, next) => {
   } catch (error) {
     if (error.message === 'User not found')         return generateResponse(res, 404, false, error.message, null);
     if (error.message === 'User is not suspended')  return generateResponse(res, 400, false, error.message, null);
+    next(error);
+  }
+};
+
+
+// Admin — activate a pending_payment or suspended account
+export const activateUserController = async (req, res, next) => {
+  try {
+    const data = await activateUserService(req.params.id);
+    return generateResponse(res, 200, true, 'Account activated', data);
+  } catch (error) {
+    const status = adminUserErrorStatus(error);
+    if (status !== 500) return generateResponse(res, status, false, error.message, null);
     next(error);
   }
 };
