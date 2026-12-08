@@ -1,5 +1,5 @@
 import Settings from './settings.model.js';
-import cloudinary, { cloudinaryUpload } from '../../lib/cloudinaryUpload.js';
+import { storeFile, removeFile } from '../../lib/storage.js';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -82,16 +82,16 @@ const applySectionUpdate = async (doc, section, body, files) => {
     const textContent = body[`${section}Text`] || body.content;
 
     if (pdfFile) {
-      // Delete old PDF from Cloudinary if exists
+      // Delete the old PDF if there is one
       if (doc[section]?.pdfPublicId) {
-        await cloudinary.uploader.destroy(doc[section].pdfPublicId, { resource_type: 'raw' }).catch(() => {});
+        await removeFile(doc[section].pdfPublicId, { resourceType: 'raw' });
       }
       const publicId = `legal-${section}-${Date.now()}`;
-      const result   = await cloudinaryUpload(pdfFile.path, publicId, 'legal-docs');
-      if (!result?.url) throw new Error(`PDF upload failed for ${section}`);
+      const result   = await storeFile(pdfFile.path, { folder: 'legal-docs', publicId, originalName: pdfFile.originalname })
+        .catch(() => { throw new Error(`PDF upload failed for ${section}`); });
 
       doc[section] = {
-        content: '', pdfUrl: result.url, pdfPublicId: result.public_id,
+        content: '', pdfUrl: result.url, pdfPublicId: result.publicId,
         inputType: 'pdf', isConfigured: true,
       };
       doc.markModified(section);
@@ -99,7 +99,7 @@ const applySectionUpdate = async (doc, section, body, files) => {
     } else if (textContent !== undefined) {
       // If switching from PDF to text, delete old PDF
       if (doc[section]?.pdfPublicId) {
-        await cloudinary.uploader.destroy(doc[section].pdfPublicId, { resource_type: 'raw' }).catch(() => {});
+        await removeFile(doc[section].pdfPublicId, { resourceType: 'raw' });
       }
       doc[section] = {
         content: textContent, pdfUrl: '', pdfPublicId: '',
@@ -160,9 +160,9 @@ export const deleteSettingsSectionService = async (adminId, section) => {
 
   const doc = await getOrCreate();
 
-  // Purge Cloudinary PDF if legal section
+  // Delete the stored PDF of a legal section
   if (LEGAL_SECTIONS.includes(section) && doc[section]?.pdfPublicId) {
-    await cloudinary.uploader.destroy(doc[section].pdfPublicId, { resource_type: 'raw' }).catch(() => {});
+    await removeFile(doc[section].pdfPublicId, { resourceType: 'raw' });
   }
 
   doc[section] = SECTION_DEFAULTS[section];

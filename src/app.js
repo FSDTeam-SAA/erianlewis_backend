@@ -40,15 +40,22 @@ app.use(xssClean());
 app.use(mongoSanitize());
 app.use(morgan('combined'));
 
+// Files stored with STORAGE_DRIVER=local. Served before the API rate limiter, readable by the
+// admin and website (other origins), and sandboxed so an uploaded SVG cannot run scripts.
+const uploadPath = path.resolve(__dirname, "../uploads");
+app.use("/uploads", express.static(uploadPath, {
+  setHeaders: (res) => {
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  },
+}));
+
 app.use(express.json({ limit: '10000kb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(passport.initialize());  // ← MOVED UP — must be before routes
 
 app.use(globalLimiter);
-
-const uploadPath = path.resolve(__dirname, "../uploads");
-app.use("/uploads", express.static(uploadPath));
 
 app.use(requestContextMiddleware);
 app.use('/api', appRouter);

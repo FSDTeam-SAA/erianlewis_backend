@@ -65,3 +65,8 @@ every user's subscription / Stripe fields are kept as they are. No account statu
 Run `npm run migrate:up` once; it applies `...003-owner-profile-fields` and then `...004-indexes`.
 Nothing is deleted and no existing value is overwritten. Tested locally: up, second up (no
 changes), down. On the local copy of the data it created 1 slug and changed nothing else.
+
+### M5 — no migration needed
+`hideExactLocation` has a schema default (`false`), so existing listings keep showing their exact
+location. The new `{ createdBy, status }` index is created by Mongoose at start-up (`autoIndex`). No
+photo URLs are changed: existing Cloudinary photos keep working with either `STORAGE_DRIVER`.

@@ -1,5 +1,5 @@
 import { createFilter, createPaginationInfo } from "../../lib/pagination.js";
-import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
+import { storeFile, removeFile, publicIdFromUrl } from "../../lib/storage.js";
 import User from "../auth/auth.model.js";
 import RoleType, { ADMIN_ROLES, isAdminRole, isOwnerRole } from "../../lib/types.js";
 import { deleteOwnerProfileService } from "../ownerProfile/ownerProfile.service.js";
@@ -212,12 +212,11 @@ export const createAvatarProfile = async (id, files) => {
   const sanitizedTitle = `${userFound._id}-${Date.now()}`;
 
   try {
-    const cloudinaryResult = await cloudinaryUpload(profileImage.path, sanitizedTitle, "user-profile");
-    if (!cloudinaryResult?.url) throw new Error('Cloudinary upload failed');
+    const stored = await storeFile(profileImage.path, { folder: "user-profile", publicId: sanitizedTitle, originalName: profileImage.originalname });
 
     const updatedUser = await User.findByIdAndUpdate(
       id,
-      { profileImage: cloudinaryResult.url },
+      { profileImage: stored.url },
       { new: true }
     ).select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
 
@@ -237,14 +236,10 @@ export const updateAvatarProfile = async (id, files) => {
 
   const profileImage = files.profileImage[0];
 
-  if (userFound.profileImage) {
-    const publicId = userFound.profileImage.split('/').slice(-2).join('/').split('.')[0];
-    await cloudinary.uploader.destroy(publicId).catch(() => {});
-  }
+  if (userFound.profileImage) await removeFile(publicIdFromUrl(userFound.profileImage));
 
   const sanitizedTitle = `${userFound._id}-${Date.now()}`;
-  const imgUrl = await cloudinaryUpload(profileImage.path, sanitizedTitle, "user-profile");
-  if (imgUrl === "file upload failed") throw new Error('File upload failed');
+  const imgUrl = await storeFile(profileImage.path, { folder: "user-profile", publicId: sanitizedTitle, originalName: profileImage.originalname });
 
   const updatedUser = await User.findByIdAndUpdate(id, { profileImage: imgUrl.url }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -259,9 +254,7 @@ export const deleteAvatarProfile = async (id) => {
   if (!userFound) throw new Error('User not found');
   if (!userFound.profileImage) throw new Error('No profile image to delete');
 
-  const publicId = userFound.profileImage.split('/').slice(-2).join('/').split('.')[0];
-  const result = await cloudinary.uploader.destroy(publicId);
-  if (result.result !== 'ok') throw new Error(`Cloudinary deletion failed: ${result.result}`);
+  await removeFile(publicIdFromUrl(userFound.profileImage));
 
   const updatedUser = await User.findByIdAndUpdate(id, { profileImage: '' }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -278,8 +271,7 @@ export const createMultipleAvatar = async (id, files) => {
 
   const imageUrls = await Promise.all(files.multiProfileImage.map(async (image, index) => {
     const sanitizedTitle = `${userFound._id}-multi-${Date.now()}-${index}`;
-    const imgUrl = await cloudinaryUpload(image.path, sanitizedTitle, "user-profile");
-    if (imgUrl === "file upload failed") throw new Error('File upload failed');
+    const imgUrl = await storeFile(image.path, { folder: "user-profile", publicId: sanitizedTitle, originalName: image.originalname });
     return imgUrl.url;
   }));
 
@@ -298,8 +290,7 @@ export const updateMultipleAvatar = async (id, files) => {
 
   const imageUrls = await Promise.all(files.multiProfileImage.map(async (image, index) => {
     const sanitizedTitle = `${userFound._id}-multi-${Date.now()}-${index}`;
-    const imgUrl = await cloudinaryUpload(image.path, sanitizedTitle, "user-profile");
-    if (imgUrl === "file upload failed") throw new Error('File upload failed');
+    const imgUrl = await storeFile(image.path, { folder: "user-profile", publicId: sanitizedTitle, originalName: image.originalname });
     return imgUrl.url;
   }));
 
@@ -316,10 +307,7 @@ export const deleteMultipleAvatar = async (id) => {
   if (!userFound) throw new Error('User not found');
   if (!userFound.multiProfileImage?.length) throw new Error('No profile images to delete');
 
-  const publicIds = userFound.multiProfileImage.map(
-    (image) => image.split('/').slice(-2).join('/').split('.')[0]
-  );
-  await Promise.all(publicIds.map((publicId) => cloudinary.uploader.destroy(publicId).catch(() => {})));
+  await Promise.all(userFound.multiProfileImage.map((image) => removeFile(publicIdFromUrl(image))));
 
   const updatedUser = await User.findByIdAndUpdate(id, { multiProfileImage: [] }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -335,8 +323,7 @@ export const createUserPDF = async (id, files) => {
   if (!files?.userPDF?.length) throw new Error('PDF file is required');
 
   const sanitizedTitle = `${userFound._id}-pdf-${Date.now()}`;
-  const pdfUrl = await cloudinaryUpload(files.userPDF[0].path, sanitizedTitle, "user-pdf");
-  if (pdfUrl === "file upload failed") throw new Error('File upload failed');
+  const pdfUrl = await storeFile(files.userPDF[0].path, { folder: "user-pdf", publicId: sanitizedTitle, originalName: files.userPDF[0].originalname });
 
   const updatedUser = await User.findByIdAndUpdate(id, { pdfFile: pdfUrl.url }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -352,8 +339,7 @@ export const updateUserPDF = async (id, files) => {
   if (!files?.userPDF?.length) throw new Error('PDF file is required');
 
   const sanitizedTitle = `${userFound._id}-pdf-${Date.now()}`;
-  const pdfUrl = await cloudinaryUpload(files.userPDF[0].path, sanitizedTitle, "user-pdf");
-  if (pdfUrl === "file upload failed") throw new Error('File upload failed');
+  const pdfUrl = await storeFile(files.userPDF[0].path, { folder: "user-pdf", publicId: sanitizedTitle, originalName: files.userPDF[0].originalname });
 
   const updatedUser = await User.findByIdAndUpdate(id, { pdfFile: pdfUrl.url }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");
@@ -368,8 +354,7 @@ export const deleteUserPDF = async (id) => {
   if (!userFound) throw new Error('User not found');
   if (!userFound.pdfFile) throw new Error('No PDF file to delete');
 
-  const publicId = userFound.pdfFile.split('/').slice(-2).join('/').split('.')[0];
-  await cloudinary.uploader.destroy(publicId).catch(() => {});
+  await removeFile(publicIdFromUrl(userFound.pdfFile), { resourceType: 'raw' });
 
   const updatedUser = await User.findByIdAndUpdate(id, { pdfFile: null }, { new: true })
     .select("-password -__v -otp -otpExpires -otpVerified -resetExpires -refreshToken");

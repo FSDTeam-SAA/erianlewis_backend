@@ -207,6 +207,43 @@ pricing tier are **not** public. Deleted and suspended profiles return 404.
   `DELETE /owner-profiles/:id` (409 while it owns listings). Renter accounts are still removed.
 - `GET /user/all-accounts`: each account has `listingCount`.
 
+## M5 — Admin listings, photo storage, hidden location
+
+### New — admin (`ADMIN` and `SUPER_ADMIN`; others 401/403)
+- `POST /rental-properties/admin` — multipart. Same fields as the owner create (`basicInformation`,
+  `address`, `location`, `propertyDetails`, `rentalTerms`, `amenities` as JSON strings, `photos` up to
+  10 files) plus **`ownerId` (required)**: a landlord, agency or agent that is not deleted. The listing
+  is created for that owner (`createdBy` = owner). 400 "Choose the owner of this listing" / unknown owner.
+- `PUT /rental-properties/admin/:id/owner` — body `{ ownerId }`. Moves the listing to another owner;
+  logged with before / after.
+- `POST /owner-profiles/:id/logo` — multipart, field `logo` (JPG, PNG, WebP, GIF or SVG, max 5 MB).
+  Returns the updated profile. A previous logo is deleted only if this platform stored it.
+
+### Changed
+- `PUT /rental-properties/:id` (owner or admin):
+  - `removePhotos` (JSON array of photo `publicId`s) removes those photos and their files.
+  - `retainedPhotoUrls` (JSON array, sent by the website's owner form) is now honoured: photos not
+    listed are removed. Before, it was ignored and photos could never be removed.
+  - `hideExactLocation` (`true`/`false`) is now stored.
+  - Ignored if sent: `_id`, `createdBy`, `createdByRole`, `photos`, `views`, timestamps. Before, an owner
+    could move a listing to another account by sending `createdBy`.
+  - Only admins can set or lift the `disabled` status (owners get 403). The location / geo point is
+    rebuilt only when `location` is sent.
+- `GET /rental-properties`, `GET /rental-properties/:id`, `GET /rental-properties/map-pins`: for a listing
+  with `hideExactLocation: true`, visitors (and other users) get `location.lat`/`lng` rounded to 2
+  decimals (about 1 km), `location.approximate: true`, `location.address` reduced to town / island, no
+  `address.streetNumber` and no `geo`. The owner and admins still get the exact values.
+- `GET /rental-properties/:id`: admins can open a disabled listing.
+- `GET /rental-properties/admin/all`: new `owner` filter (slug or id, as on the public list); each
+  listing has the `owner` object.
+- Uploads: with `STORAGE_DRIVER=local` files are saved under the backend's `uploads/` folder and served
+  at `<SERVER_URL>/uploads/...` with `Cross-Origin-Resource-Policy: cross-origin` and a sandboxing
+  CSP, outside the API rate limit. Existing Cloudinary URLs are never rewritten; deleting a photo
+  works for both kinds.
+
+### New model field
+- `RentalProperty.hideExactLocation` — Boolean, default `false`. New index `{ createdBy: 1, status: 1 }`.
+
 ## Environment variables
 
 | Variable | Project | Status | Purpose |
@@ -217,4 +254,6 @@ pricing tier are **not** public. Deleted and suspended profiles return 404.
 | `RATE_LIMIT_WINDOW_MINUTES` | backend | new, optional | Rate-limit window in minutes (default `15`). |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | backend | no longer used (M3) | Stripe was removed; the variables can be deleted from `.env`. |
 | `NEXT_PUBLIC_API_BASE_URL` | website | existing | Backend API base URL, e.g. `http://localhost:5011/api/v1` locally. |
+| `STORAGE_DRIVER` | backend | new, optional | `cloudinary` (default) or `local`. `local` keeps uploads in `<backend>/uploads/` and serves them at `<SERVER_URL>/uploads/`; use it while Cloudinary is inactive. On a server, keep `uploads/` on persistent, backed-up storage. |
+| `SERVER_URL` | backend | existing | Public base URL of the backend; used to build local upload URLs. |
 | `NEXT_PUBLIC_WEBSITE_URL` | admin dashboard | new, optional | Public website address (e.g. `https://alora.example`). When set, the Owner Profiles page links each agency / agent to its public page. |

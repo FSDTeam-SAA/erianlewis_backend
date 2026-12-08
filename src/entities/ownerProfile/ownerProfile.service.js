@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import fs from 'fs';
 import mongoose from 'mongoose';
 import User from '../auth/auth.model.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
@@ -6,6 +7,7 @@ import Island from '../island/island.model.js';
 import RoleType, { OWNER_ROLES, isOwnerRole } from '../../lib/types.js';
 import { revokeAllSessions } from '../../lib/session.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
+import { storeFile, removeFile, publicIdFromUrl } from '../../lib/storage.js';
 import {
   PRICING_TIERS,
   PRICING_TIER_VALUES,
@@ -361,6 +363,46 @@ export const updateOwnerProfileService = async (id, body = {}) => {
   // A landlord keeps an existing slug (harmless, keeps old links stable) but never gets a new one.
 
   await user.save();
+  return reload(user._id);
+};
+
+const LOGO_FOLDER = 'owner-logos';
+const LOGO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml'];
+export const MAX_LOGO_BYTES = 5 * 1024 * 1024;
+
+// A logo this platform stored itself (not a link typed in by an admin) can be deleted.
+const ownLogoId = (url) => {
+  const id = publicIdFromUrl(url);
+  return id.startsWith(`local/${LOGO_FOLDER}/`) || id.startsWith(`${LOGO_FOLDER}/`) ? id : '';
+};
+
+export const uploadOwnerLogoService = async (id, file) => {
+  if (!file) throw new OwnerProfileError(400, 'Choose an image to upload');
+  const cleanup = () => fs.promises.unlink(file.path).catch(() => {});
+  if (!LOGO_TYPES.includes(file.mimetype)) {
+    await cleanup();
+    throw new OwnerProfileError(400, 'Logo must be a JPG, PNG, WebP, GIF or SVG image');
+  }
+  if (file.size > MAX_LOGO_BYTES) {
+    await cleanup();
+    throw new OwnerProfileError(400, 'Logo must be 5 MB or smaller');
+  }
+  let user;
+  try {
+    user = await findProfile(id);
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+  const stored = await storeFile(file.path, {
+    folder: LOGO_FOLDER, publicId: `${user._id}-${Date.now()}`, originalName: file.originalname,
+  }).catch(() => { throw new OwnerProfileError(502, 'Logo upload failed. Check the file storage settings.'); });
+
+  const previous = user.logo;
+  user.logo = stored.url;
+  await user.save();
+  const oldId = ownLogoId(previous);
+  if (oldId) await removeFile(oldId);
   return reload(user._id);
 };
 

@@ -4,8 +4,8 @@ import User from "../auth/auth.model.js";
 import Category from "../category/category.model.js";
 import Island from "../island/island.model.js";
 import { createPaginationInfo } from "../../lib/pagination.js";
-import cloudinary, { cloudinaryUpload } from "../../lib/cloudinaryUpload.js";
-import { isAdminRole } from "../../lib/types.js";
+import { storeFile, removeFile } from "../../lib/storage.js";
+import { isAdminRole, OWNER_ROLES } from "../../lib/types.js";
 import { buildUsdPriceRange } from "../../lib/exchangeRates.js";
 import {
   resolveOwnerFilterIds,
@@ -22,7 +22,26 @@ const withOwner = (property) => {
   return { ...json, owner: ownerSummary(json.createdBy) };
 };
 
-const CLOUDINARY_FOLDER = "rental-properties";
+// About 1.1 km: enough for the area, not the house.
+const approx = (value) => (typeof value === "number" ? Math.round(value * 100) / 100 : value);
+
+// For listings with hideExactLocation, what the public may see of the location.
+const maskLocation = (listing) => {
+  if (!listing?.hideExactLocation) return listing;
+  const islandName = listing.address?.island?.name;
+  const area = [listing.address?.cityTown, islandName].filter(Boolean).join(", ");
+  const location = { ...(listing.location || {}) };
+  delete location.geo; // exact point
+  return {
+    ...listing,
+    address: { ...(listing.address || {}), streetNumber: "" },
+    location: { ...location, address: area, lat: approx(location.lat), lng: approx(location.lng), approximate: true },
+  };
+};
+const canSeeExactLocation = (listing, viewerId, viewerRole) =>
+  isAdminRole(viewerRole) || (viewerId && String(listing?.createdBy?._id || listing?.createdBy) === String(viewerId));
+
+const PHOTO_FOLDER = "rental-properties";
 
 const buildSearchFilter = async (search, date) => {
   const filter = {};
@@ -86,11 +105,11 @@ const uploadPhotos = async (files = []) => {
   const uploaded = [];
   for (const file of files) {
     const publicId = `rental-${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    const res = await cloudinaryUpload(file.path, publicId, CLOUDINARY_FOLDER);
-    if (!res || res === "file upload failed") throw new Error("Photo upload failed");
+    const res = await storeFile(file.path, { folder: PHOTO_FOLDER, publicId, originalName: file.originalname })
+      .catch(() => { throw new Error("Photo upload failed"); });
     uploaded.push({
-      url:          res.secure_url,
-      publicId:     res.public_id,
+      url:          res.url,
+      publicId:     res.publicId,
       originalName: file.originalname,
     });
   }
@@ -98,9 +117,7 @@ const uploadPhotos = async (files = []) => {
 };
 
 const deletePhotosByPublicIds = async (publicIds = []) => {
-  for (const id of publicIds) {
-    try { await cloudinary.uploader.destroy(id); } catch (_) { /* photo already gone — ignore */ }
-  }
+  for (const id of publicIds) await removeFile(id);
 };
 
 /**
@@ -159,9 +176,10 @@ export const createRentalProperty = async (payload, files, userId) => {
   /** ✅ Build Geo Location */
   buildGeoFromLatLng(payload);
 
-  /** ✅ User Validation */
-  const user = await User.findById(userId);
+  /** ✅ Owner Validation: listings belong to a landlord, agency or agent */
+  const user = await User.findOne({ _id: userId, deletedAt: null }).select("role");
   if (!user) throw new Error("User not found");
+  if (!OWNER_ROLES.includes(user.role)) throw new Error("Listings can only belong to a landlord, agency or agent");
 
   /** ✅ Upload Photos */
   const photos = await uploadPhotos(files);
@@ -256,14 +274,18 @@ export const getAllRentalProperties = async ({
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return { properties: properties.map(withOwner), paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+  const exact = isAdminRole(userRole) || !!userId;
+  return {
+    properties: properties.map(withOwner).map((p) => (exact ? p : maskLocation(p))),
+    paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
+  };
 };
 
 
 /**
  * Get single property by ID — increments view count
  */
-export const getRentalPropertyById = async (id, userId = null) => {
+export const getRentalPropertyById = async (id, userId = null, userRole = null) => {
   const property = await RentalProperty.findByIdAndUpdate(
     id,
     { $inc: { views: 1 } },
@@ -278,19 +300,43 @@ export const getRentalPropertyById = async (id, userId = null) => {
   // block public/other users from seeing disabled listings; owner can still see their own
   if (property.status === "disabled") {
     const isOwner = userId && property.createdBy?._id?.toString() === userId.toString();
-    if (!isOwner) throw new Error("Rental property not found");
+    if (!isOwner && !isAdminRole(userRole)) throw new Error("Rental property not found");
   }
 
-  return withOwner(property);
+  const result = withOwner(property);
+  return canSeeExactLocation(result, userId, userRole) ? result : maskLocation(result);
 };
 
 
-export const updateRentalProperty = async ({ id, payload, files, replacePhotos = false, userId, userRole }) => {
+// Fields an update may never set directly (owner changes go through the admin owner endpoint).
+const PROTECTED_UPDATE_FIELDS = ["_id", "createdBy", "createdByRole", "photos", "views", "createdAt", "updatedAt", "__v", "removePhotos"];
+
+export const updateRentalProperty = async ({ id, payload, files, replacePhotos = false, removePhotos = [], retainedPhotoUrls, userId, userRole }) => {
   const property = await RentalProperty.findById(id);
   if (!property) throw new Error("Rental property not found");
 
   if (!isAdminRole(userRole) && userId && property.createdBy.toString() !== userId.toString()) {
     throw new Error("You are not authorized to update this property");
+  }
+
+  for (const field of PROTECTED_UPDATE_FIELDS) delete payload[field];
+  // "disabled" is an admin decision: an owner can neither set it nor lift it.
+  if (!isAdminRole(userRole) && payload.status !== undefined
+    && (payload.status === "disabled" || property.status === "disabled")) {
+    delete payload.status;
+  }
+
+  // Remove chosen photos (by publicId or url). retainedPhotoUrls is the opposite:
+  // the photos to keep (sent by the website's owner form); every other photo goes.
+  const toRemove = new Set((Array.isArray(removePhotos) ? removePhotos : []).map(String));
+  if (Array.isArray(retainedPhotoUrls)) {
+    const keep = new Set(retainedPhotoUrls.map(String));
+    (property.photos || []).filter((p) => !keep.has(String(p.url))).forEach((p) => toRemove.add(String(p.publicId)));
+  }
+  if (toRemove.size) {
+    const removed = (property.photos || []).filter((p) => toRemove.has(String(p.publicId)) || toRemove.has(String(p.url)));
+    property.photos = (property.photos || []).filter((p) => !removed.includes(p));
+    await deletePhotosByPublicIds(removed.map((p) => p.publicId));
   }
 
   const newPhotos = await uploadPhotos(files || []);
@@ -308,8 +354,8 @@ export const updateRentalProperty = async ({ id, payload, files, replacePhotos =
     payload.basicInformation.propertyType = category._id;
   }
 
-  // Auto-build geo from lat/lng
-  buildGeoFromLatLng(payload);
+  // Auto-build geo from lat/lng when the location is changed
+  if (payload.location) buildGeoFromLatLng(payload);
 
   const deepMerge = (target, source) => {
     for (const key of Object.keys(source || {})) {
@@ -326,10 +372,10 @@ export const updateRentalProperty = async ({ id, payload, files, replacePhotos =
   deepMerge(property, payload);
   await property.save();
 
-  return RentalProperty.findById(id)
+  return withOwner(await RentalProperty.findById(id)
     .populate("address.island", "name")
     .populate("basicInformation.propertyType", "name status")
-    .populate("createdBy", "firstName lastName email role");
+    .populate(OWNER_POPULATE));
 };
 
 
@@ -356,12 +402,17 @@ export const deleteRentalProperty = async (id, userId) => {
  * Admin — get all listings with filters: search, island, status, type
  */
 export const adminGetAllListingsService = async ({
-  page = 1, limit = 10, search, island, status, type, date, listingType,
+  page = 1, limit = 10, search, island, status, type, date, listingType, owner,
 }) => {
   const numericPage  = Number(page)  || 1;
   const numericLimit = Number(limit) || 10;
 
   const filter = await buildSearchFilter(search, date);
+  if (owner) {
+    const ownerIds = await resolveOwnerFilterIds(owner);
+    if (!ownerIds) return { properties: [], paginationInfo: createPaginationInfo(numericPage, numericLimit, 0) };
+    filter.createdBy = { $in: ownerIds };
+  }
 
   if (island)      filter["address.island"] = island;
   if (status)      filter.status            = status;
@@ -377,12 +428,36 @@ export const adminGetAllListingsService = async ({
   const properties = await RentalProperty.find(filter)
     .populate("address.island", "name")
     .populate("basicInformation.propertyType", "name status")
-    .populate("createdBy", "firstName lastName email role profileImage")
+    .populate({ ...OWNER_POPULATE, select: `${OWNER_POPULATE_SELECT} profileImage` })
     .sort({ createdAt: -1 })
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return { properties, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+  return { properties: properties.map(withOwner), paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+};
+
+
+/**
+ * Admin — move a listing to another landlord / agency / agent.
+ */
+export const changeListingOwnerService = async (id, ownerId) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new Error("Rental property not found");
+  const property = await RentalProperty.findById(id);
+  if (!property) throw new Error("Rental property not found");
+  if (!ownerId || !mongoose.Types.ObjectId.isValid(ownerId)) throw new Error("Owner not found");
+  const owner = await User.findOne({ _id: ownerId, role: { $in: OWNER_ROLES }, deletedAt: null }).select("role");
+  if (!owner) throw new Error("Owner not found");
+
+  if (String(property.createdBy) !== String(owner._id)) {
+    property.createdBy = owner._id;
+    property.createdByRole = owner.role;
+    await property.save(); // logged in the activity log (createdBy before / after)
+  }
+
+  return withOwner(await RentalProperty.findById(id)
+    .populate("address.island", "name")
+    .populate("basicInformation.propertyType", "name status")
+    .populate(OWNER_POPULATE));
 };
 
 
@@ -509,15 +584,17 @@ export const getRentalPropertiesForMap = async ({
     .select(
       "_id basicInformation.propertyTitle basicInformation.monthlyRent " +
         "basicInformation.preferredCurrency listingType " +
-        "location address propertyDetails.bedrooms propertyDetails.bathrooms photos"
+        "location address propertyDetails.bedrooms propertyDetails.bathrooms photos hideExactLocation createdBy"
     )
     .populate("address.island", "name")
     .lean();
 
   /** ✅ Transform Response */
   return {
-    pins: pins.map((p) => {
-      const coordinates = p.location?.geo?.coordinates || [];
+    pins: pins.map((raw) => {
+      const p = userId ? raw : maskLocation(raw);
+      const coordinates = p.location?.geo?.coordinates || raw.location?.geo?.coordinates || [];
+      const hidden = !userId && raw.hideExactLocation;
 
       return {
         _id: p._id,
@@ -530,8 +607,9 @@ export const getRentalPropertiesForMap = async ({
         /** ✅ CLEAN LOCATION */
         location: {
           address: p.location?.address, // NEW FIELD USED
-          lat: p.location?.lat ?? coordinates[1] ?? null,
-          lng: p.location?.lng ?? coordinates[0] ?? null,
+          lat: p.location?.lat ?? (hidden ? approx(coordinates[1]) : coordinates[1]) ?? null,
+          lng: p.location?.lng ?? (hidden ? approx(coordinates[0]) : coordinates[0]) ?? null,
+          approximate: !!hidden,
         },
 
         /** ✅ ADDRESS (MANUAL INPUT) */

@@ -191,6 +191,10 @@ const RentalPropertySchema = new Schema(
     unitDetails:             { type: [UnitDetailSchema],            default: []   },
     photos:                  { type: [PhotoSchema],                 default: []   },
 
+    // When true the public sees only an approximate location (about 1 km) and no
+    // street address; the owner and admins still see the exact pin.
+    hideExactLocation:       { type: Boolean, default: false },
+
     // owner — LANDLORD or AGENT who created this property
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     createdByRole: {

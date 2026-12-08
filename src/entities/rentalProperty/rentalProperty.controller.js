@@ -14,6 +14,7 @@ import {
   bulkEnableListingsService,
   bulkDeleteListingsService,
   getRentalPropertiesForMap,
+  changeListingOwnerService,
 } from "./rentalProperty.service.js";
 
 const parseBodyIfNeeded = (body) => {
@@ -30,6 +31,18 @@ const parseBodyIfNeeded = (body) => {
       try { parsed[field] = JSON.parse(parsed[field]); } catch (_) { /* not JSON — keep the raw value */ }
     }
   }
+
+  if (typeof parsed.retainedPhotoUrls === "string") {
+    try { parsed.retainedPhotoUrls = JSON.parse(parsed.retainedPhotoUrls); } catch (_) { parsed.retainedPhotoUrls = [parsed.retainedPhotoUrls]; }
+  }
+  if (parsed.hideExactLocation !== undefined) {
+    parsed.hideExactLocation = parsed.hideExactLocation === true || parsed.hideExactLocation === "true";
+  }
+
+  if (typeof parsed.removePhotos === "string") {
+    try { parsed.removePhotos = JSON.parse(parsed.removePhotos); } catch (_) { parsed.removePhotos = parsed.removePhotos.split(","); }
+  }
+  if (parsed.removePhotos !== undefined && !Array.isArray(parsed.removePhotos)) parsed.removePhotos = [parsed.removePhotos];
 
   if (parsed.propertyTaxAnnual !== undefined) {
     const n = Number(parsed.propertyTaxAnnual);
@@ -72,6 +85,33 @@ export const createRentalPropertyController = async (req, res) => {
 };
 
 
+// Admin — create a listing for a landlord / agency / agent (`ownerId` in the body)
+export const adminCreateRentalPropertyController = async (req, res) => {
+  try {
+    const { ownerId, ...payload } = parseBodyIfNeeded(req.body);
+    if (!ownerId) return generateResponse(res, 400, false, "Choose the owner of this listing", null);
+    const property = await createRentalProperty(payload, req.files || [], ownerId);
+    generateResponse(res, 201, true, "Rental property created successfully", property);
+  } catch (error) {
+    const message = error.message === "User not found" ? "Owner not found" : error.message;
+    generateResponse(res, 400, false, message || "Failed to create rental property", null);
+  }
+};
+
+
+// Admin — move a listing to another owner
+export const changeListingOwnerController = async (req, res, next) => {
+  try {
+    const data = await changeListingOwnerService(req.params.id, req.body?.ownerId);
+    generateResponse(res, 200, true, "Listing owner changed", data);
+  } catch (error) {
+    if (error.message === "Rental property not found") return generateResponse(res, 404, false, error.message, null);
+    if (error.message === "Owner not found") return generateResponse(res, 400, false, error.message, null);
+    next(error);
+  }
+};
+
+
 export const getAllRentalPropertiesController = async (req, res) => {
   try {
     const {
@@ -102,7 +142,7 @@ export const getAllRentalPropertiesController = async (req, res) => {
 
 export const getRentalPropertyByIdController = async (req, res) => {
   try {
-    const property = await getRentalPropertyById(req.params.id, req.user?._id);
+    const property = await getRentalPropertyById(req.params.id, req.user?._id, req.user?.role);
     generateResponse(res, 200, true, "Rental property fetched successfully", property);
   } catch (error) {
     const status = error.message.includes("not found") ? 404 : 500;
@@ -119,7 +159,10 @@ export const updateRentalPropertyController = async (req, res) => {
     const userId        = req.user._id;
     const userRole      = req.user.role;
 
-    const property = await updateRentalProperty({ id, payload, files: req.files || [], replacePhotos, userId, userRole });
+    const { removePhotos = [], retainedPhotoUrls, ...fields } = payload;
+    const property = await updateRentalProperty({
+      id, payload: fields, files: req.files || [], replacePhotos, removePhotos, retainedPhotoUrls, userId, userRole,
+    });
     generateResponse(res, 200, true, "Rental property updated successfully", property);
   } catch (error) {
     const status = error.message.includes("not found")     ? 404
@@ -148,8 +191,8 @@ export const deleteRentalPropertyController = async (req, res) => {
 
 export const adminGetAllListingsController = async (req, res, next) => {
   try {
-    const { page, limit, search, island, status, type, date, listingType } = req.query;
-    const data = await adminGetAllListingsService({ page, limit, search, island, status, type, date, listingType });
+    const { page, limit, search, island, status, type, date, listingType, owner } = req.query;
+    const data = await adminGetAllListingsService({ page, limit, search, island, status, type, date, listingType, owner });
     generateResponse(res, 200, true, "Listings fetched successfully", data);
   } catch (error) { next(error); }
 };

@@ -7,6 +7,7 @@ import {
   createOwnerProfileService,
   updateOwnerProfileService,
   deleteOwnerProfileService,
+  uploadOwnerLogoService,
   listPublicProfilesService,
   getPublicProfileService,
 } from './ownerProfile.service.js';
@@ -30,6 +31,7 @@ export const listOwnerProfiles = handle((req) => listOwnerProfilesService(req.qu
 export const getOwnerProfile = handle((req) => getOwnerProfileService(req.params.id), 200, 'Profile fetched');
 export const createOwnerProfile = handle((req) => createOwnerProfileService(req.body || {}), 201, 'Profile created');
 export const updateOwnerProfile = handle((req) => updateOwnerProfileService(req.params.id, req.body || {}), 200, 'Profile updated');
+export const uploadOwnerLogo = handle((req) => uploadOwnerLogoService(req.params.id, req.file), 200, 'Logo uploaded');
 export const deleteOwnerProfile = handle((req) => deleteOwnerProfileService(req.params.id), 200, 'Profile deleted');
 
 // ── public ──

@@ -13,6 +13,8 @@ import {
   bulkEnableListingsController,
   bulkDeleteListingsController,
   getRentalPropertiesForMapController,
+  adminCreateRentalPropertyController,
+  changeListingOwnerController,
 } from "./rentalProperty.controller.js";
 import { upload } from "../../core/middlewares/multer.js";
 import { verifyToken, adminMiddleware, optionalAuth, landlordOrAgentMiddleware } from "../../core/middlewares/authMiddleware.js";
@@ -21,6 +23,8 @@ const router = express.Router();
 
 // Admin — listings table with filters
 router.get   ("/admin/all",         verifyToken, adminMiddleware, adminGetAllListingsController);
+router.post  ("/admin",             verifyToken, adminMiddleware, upload.array("photos", 10), adminCreateRentalPropertyController);
+router.put   ("/admin/:id/owner",   verifyToken, adminMiddleware, changeListingOwnerController);
 router.put   ("/admin/bulk/disable",   verifyToken, adminMiddleware, bulkDisableListingsController);
 router.put   ("/admin/bulk/enable",    verifyToken, adminMiddleware, bulkEnableListingsController);
 router.delete("/admin/bulk/delete",    verifyToken, adminMiddleware, bulkDeleteListingsController);
