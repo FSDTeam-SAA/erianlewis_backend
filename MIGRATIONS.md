@@ -76,14 +76,14 @@ photo URLs are changed: existing Cloudinary photos keep working with either `STO
 and read back with an empty owner.
 
 ## Demo database for a client preview
-For a demo database (never production), in this order, with  pointing at the demo database
-(for example ):
-1. : islands, categories, demo landlord / agent /
-   renters, listings, reviews, inquiries, appointments, settings.
-2. : all migrations; the demo admin
+For a demo database only (never production). Run in this order from `erianlewis_backend`, with
+`MONGO_URI` set to the demo database (for example `.../alora_demo`):
+1. `SEED_ADMIN_PASSWORD=... node scripts/seedDemoData.js`: islands, categories, demo landlord, agent
+   and renters, listings, reviews, inquiries, appointments, settings.
+2. `SUPER_ADMIN_EMAIL=admin@demo.alora.test npx migrate-mongo up`: all migrations; the demo admin
    becomes Super Admin.
-3. : a second admin (ADMIN), two agencies
+3. `SEED_TEAM_ADMIN_PASSWORD=... node scripts/seedShowcase.js`: a second admin (ADMIN), two agencies
    with linked agents, a profile-only landlord and their listings (two with the exact location
    hidden). Logged in the activity log as the demo admin.
-All three are safe to re-run. They only touch  data and reference data.
 
+All three are safe to re-run. They only touch `@demo.alora.test` accounts and reference data.
