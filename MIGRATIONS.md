@@ -70,3 +70,7 @@ changes), down. On the local copy of the data it created 1 slug and changed noth
 `hideExactLocation` has a schema default (`false`), so existing listings keep showing their exact
 location. The new `{ createdBy, status }` index is created by Mongoose at start-up (`autoIndex`). No
 photo URLs are changed: existing Cloudinary photos keep working with either `STORAGE_DRIVER`.
+
+### M6 — no migration needed
+`filters.owner` on saved searches has a schema default (`''`); existing saved searches are unchanged
+and read back with an empty owner.

@@ -244,6 +244,15 @@ pricing tier are **not** public. Deleted and suspended profiles return 404.
 ### New model field
 - `RentalProperty.hideExactLocation` — Boolean, default `false`. New index `{ createdBy: 1, status: 1 }`.
 
+## M6 — Website: agencies, agents, owner filter
+
+### Changed
+- `POST/PUT /saved-searches`: `filters.owner` (agency / agent profile slug, max 120 characters) is now
+  stored and returned. Older saved searches return `owner: ""`. Before, an unknown filter was dropped.
+
+No other API changes: the website uses the M4 / M5 endpoints (`GET /profiles`, `GET /profiles/:slug`,
+the `owner` query on `GET /rental-properties` and `/map-pins`, `hideExactLocation` on listing save).
+
 ## Environment variables
 
 | Variable | Project | Status | Purpose |
@@ -256,4 +265,5 @@ pricing tier are **not** public. Deleted and suspended profiles return 404.
 | `NEXT_PUBLIC_API_BASE_URL` | website | existing | Backend API base URL, e.g. `http://localhost:5011/api/v1` locally. |
 | `STORAGE_DRIVER` | backend | new, optional | `cloudinary` (default) or `local`. `local` keeps uploads in `<backend>/uploads/` and serves them at `<SERVER_URL>/uploads/`; use it while Cloudinary is inactive. On a server, keep `uploads/` on persistent, backed-up storage. |
 | `SERVER_URL` | backend | existing | Public base URL of the backend; used to build local upload URLs. |
+| `NEXT_PUBLIC_SITE_URL` | website | existing, now documented | Public website URL for canonical links, `sitemap.xml` (now lists every agency / agent page) and `robots.txt`. Listed in the new `erianlewis-website/.env.example`. |
 | `NEXT_PUBLIC_WEBSITE_URL` | admin dashboard | new, optional | Public website address (e.g. `https://alora.example`). When set, the Owner Profiles page links each agency / agent to its public page. |

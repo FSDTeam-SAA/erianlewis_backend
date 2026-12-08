@@ -14,6 +14,8 @@ const SavedSearchSchema = new mongoose.Schema({
     bathrooms:   { type: Number, default: null },
     petFriendly: { type: Boolean, default: null },
     amenities:   { type: [String], default: [] },
+    // Agency / agent profile slug (website "Agency or agent" filter). Older searches have ''.
+    owner:       { type: String, default: '', trim: true, maxlength: 120 },
   },
 }, { timestamps: true });
 
