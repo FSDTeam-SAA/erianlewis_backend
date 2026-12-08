@@ -74,3 +74,16 @@ photo URLs are changed: existing Cloudinary photos keep working with either `STO
 ### M6 — no migration needed
 `filters.owner` on saved searches has a schema default (`''`); existing saved searches are unchanged
 and read back with an empty owner.
+
+## Demo database for a client preview
+For a demo database (never production), in this order, with  pointing at the demo database
+(for example ):
+1. : islands, categories, demo landlord / agent /
+   renters, listings, reviews, inquiries, appointments, settings.
+2. : all migrations; the demo admin
+   becomes Super Admin.
+3. : a second admin (ADMIN), two agencies
+   with linked agents, a profile-only landlord and their listings (two with the exact location
+   hidden). Logged in the activity log as the demo admin.
+All three are safe to re-run. They only touch  data and reference data.
+
