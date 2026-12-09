@@ -5,13 +5,19 @@ import {
   getBlockedDatesService,
   addBlockedDateService,
   deleteBlockedDateService,
-  createAppointmentService,
   getMyAppointmentsService,
-  getAvailableSlotsService,
   updateAppointmentStatusService,
   deleteAppointmentService,
   getAllAppointmentsService,
 } from './appointment.service.js';
+import {
+  ViewingRequestError,
+  getViewingRequestOptions,
+  createViewingRequestService,
+  listViewingRequestsService,
+  getViewingRequestService,
+  updateViewingRequestService,
+} from './viewingRequest.service.js';
 
 
 // ─── AVAILABILITY ───────────────────────────
@@ -67,44 +73,12 @@ export const deleteBlockedDate = async (req, res, next) => {
 
 // ─── APPOINTMENTS ────────────────────────────
 
-export const createAppointment = async (req, res, next) => {
-  try {
-    // bookedBy = logged in user id if authenticated, else null (guest)
-    const bookedBy = req.user?._id || null;
-    const data = await createAppointmentService(req.body, bookedBy);
-    return generateResponse(res, 201, true, 'Appointment created successfully', data);
-  } catch (error) {
-    const clientErrors = [
-      'Property is required', 'Date is required', 'Time is required',
-      'Customer name is required', 'Email is required', 'Phone number is required',
-      'Invalid date', 'This date is not available',
-      'Selected time is not in available slots for this day',
-    ];
-    if (clientErrors.includes(error.message)) return generateResponse(res, 400, false, error.message, null);
-    if (error.message === 'Property not found') return generateResponse(res, 404, false, error.message, null);
-    next(error);
-  }
-};
-
 export const getMyAppointments = async (req, res, next) => {
   try {
     const { page, limit, status, date } = req.query;
     const data = await getMyAppointmentsService(req.user._id, { page, limit, status, date });
     return generateResponse(res, 200, true, 'Appointments fetched', data);
   } catch (error) { next(error); }
-};
-
-export const getAvailableSlots = async (req, res, next) => {
-  try {
-    const { propertyId, date } = req.query;
-    const data = await getAvailableSlotsService(propertyId, date);
-    return generateResponse(res, 200, true, 'Available slots fetched', data);
-  } catch (error) {
-    if (error.message === 'Property is required') return generateResponse(res, 400, false, error.message, null);
-    if (error.message === 'Date is required')     return generateResponse(res, 400, false, error.message, null);
-    if (error.message === 'Property not found')   return generateResponse(res, 404, false, error.message, null);
-    next(error);
-  }
 };
 
 export const updateAppointmentStatus = async (req, res, next) => {
@@ -136,3 +110,47 @@ export const getAllAppointments = async (req, res, next) => {
     return generateResponse(res, 200, true, 'All appointments fetched', data);
   } catch (error) { next(error); }
 };
+
+// ─── VIEWING REQUESTS (M8) ──────────────────
+// Renters request a viewing; the Alora team arranges it. Owners are not involved.
+
+const sendViewingError = (res, next, error) => {
+  if (error instanceof ViewingRequestError) return generateResponse(res, error.status, false, error.message, null);
+  return next(error);
+};
+
+export const getViewingOptions = (req, res) =>
+  generateResponse(res, 200, true, 'Viewing request options', getViewingRequestOptions());
+
+export const createViewingRequest = async (req, res, next) => {
+  try {
+    const data = await createViewingRequestService(req.user, req.body);
+    return generateResponse(res, 201, true, 'Viewing request sent. Our team will contact you.', data);
+  } catch (error) { return sendViewingError(res, next, error); }
+};
+
+export const listViewingRequests = async (req, res, next) => {
+  try {
+    const { page, limit, status, search, propertyId, from, to } = req.query;
+    const data = await listViewingRequestsService({ page, limit, status, search, propertyId, from, to });
+    return generateResponse(res, 200, true, 'Viewing requests fetched', data);
+  } catch (error) { return sendViewingError(res, next, error); }
+};
+
+export const getViewingRequest = async (req, res, next) => {
+  try {
+    const data = await getViewingRequestService(req.params.id);
+    return generateResponse(res, 200, true, 'Viewing request fetched', data);
+  } catch (error) { return sendViewingError(res, next, error); }
+};
+
+export const updateViewingRequest = async (req, res, next) => {
+  try {
+    const data = await updateViewingRequestService(req.params.id, req.body);
+    return generateResponse(res, 200, true, 'Viewing request updated', data);
+  } catch (error) { return sendViewingError(res, next, error); }
+};
+
+// Slot booking was replaced by viewing requests (M8).
+export const slotBookingRemoved = (req, res) =>
+  generateResponse(res, 410, false, 'Booking a time slot is no longer available. Send a viewing request instead: POST /api/v1/appointments/request.', null);

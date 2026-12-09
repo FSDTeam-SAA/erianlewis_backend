@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import User from '../entities/auth/auth.model.js';
 import { refreshTokenSecrete } from '../core/config/config.js';
 import { getRequestContext } from './requestContext.js';
+import { isLoginBlockedRole, OWNER_LOGIN_DISABLED_MESSAGE } from './types.js';
 
 // Max concurrent sessions per account; the oldest is dropped beyond this.
 export const MAX_SESSIONS = 10;
@@ -15,6 +16,8 @@ const hashToken = (token) => crypto.createHash('sha256').update(token).digest('h
  * Other sessions of the same account stay valid (concurrent logins).
  */
 export const createSession = async (user) => {
+  // Last line of defence: no login path may open a session for an owner account.
+  if (isLoginBlockedRole(user.role)) throw new Error(OWNER_LOGIN_DISABLED_MESSAGE);
   const ctx = getRequestContext();
   const sessionId = new mongoose.Types.ObjectId();
   const payload = { _id: user._id, role: user.role, sid: sessionId.toString() };
@@ -57,6 +60,7 @@ export const rotateSession = async (refreshToken) => {
   const user = await User.findById(decoded._id).select('+sessions +refreshToken');
   if (!user || user.deletedAt || user.loginEnabled === false) throw new Error('Invalid refresh token');
   if (user.accountStatus === 'suspended') throw new Error('Invalid refresh token');
+  if (isLoginBlockedRole(user.role)) throw new Error(OWNER_LOGIN_DISABLED_MESSAGE);
 
   const tokenHash = hashToken(refreshToken);
   const session = user.sessions.find((s) => s.tokenHash === tokenHash);

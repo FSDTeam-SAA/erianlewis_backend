@@ -1,15 +1,8 @@
 import RoleType from './types.js';
 
-// Pricing tiers for agencies, agents and landlords. A stored label only: there is
-// no payment on the platform. This is the one place the list is defined; the admin
-// dashboard reads it from GET /owner-profiles/options. Rename labels freely; changing
-// a `value` needs a migration for accounts that already use it.
-export const PRICING_TIERS = Object.freeze([
-  Object.freeze({ value: 'basic', label: 'Basic' }),
-  Object.freeze({ value: 'standard', label: 'Standard' }),
-  Object.freeze({ value: 'premium', label: 'Premium' }),
-]);
-export const PRICING_TIER_VALUES = Object.freeze(PRICING_TIERS.map((t) => t.value));
+// No pricing tier (client decision, Dec 8: agency pricing is handled outside the
+// product). The old `users.pricingTier` field is kept in the database but is never
+// read or written; see MIGRATIONS.md (M8).
 
 // Roles that get a public profile page (/agencies/:slug, /agents/:slug).
 export const PUBLIC_PROFILE_ROLES = Object.freeze([RoleType.AGENCY, RoleType.AGENT]);

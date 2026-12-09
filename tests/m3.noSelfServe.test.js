@@ -132,23 +132,17 @@ describe('no subscriptions or payments', () => {
     expect(data.subscriptionBreakdown).toBeUndefined();
   });
 
-  test('a landlord without a plan can still add a listing (no plan limit)', async () => {
+  test('owners cannot add listings themselves: they cannot sign in (M8); admins add them', async () => {
     const landlord = await createUser({ role: 'LANDLORD' });
-    const { accessToken } = await login(landlord.email);
-    const seeded = await createProperty(landlord); // creates the House category and Nassau island
-
-    const res = await api().post('/api/v1/rental-properties').set(auth(accessToken)).send({
-      basicInformation: { propertyTitle: 'No plan home', propertyType: 'House', monthlyRent: 900, preferredCurrency: 'USD' },
-      address: { streetNumber: '2', cityTown: 'Nassau', island: String(seeded.address.island) },
-      location: { address: '2 Bay St', lat: 25.06, lng: -77.34 },
-    });
-    if (res.status >= 300) console.log(res.body);
-    expect(res.status).toBeLessThan(300);
+    const { res: loginRes, accessToken } = await login(landlord.email);
+    expect(loginRes.status).toBe(403);
+    expect(accessToken).toBeUndefined();
+    expect((await api().post('/api/v1/rental-properties').send({})).status).toBe(401);
   });
 
   test('pending_payment accounts keep their status and get a neutral login message; plans stay in the database', async () => {
     await Plan.create({ name: 'basic', title: 'Basic', price: 10, billingCycle: 'monthly' }).catch(() => null);
-    const pending = await createUser({ role: 'LANDLORD', accountStatus: 'pending_payment' });
+    const pending = await createUser({ role: 'USER', accountStatus: 'pending_payment' });
     const { res } = await login(pending.email);
     expect(res.status).toBe(403);
     expect(res.body.message).toBe('Your account is not active yet. Please contact support.');

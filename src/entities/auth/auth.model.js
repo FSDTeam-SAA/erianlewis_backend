@@ -3,7 +3,6 @@ import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import auditPlugin from '../auditLog/auditLog.plugin.js';
-import { PRICING_TIER_VALUES } from '../../lib/ownerProfile.js';
 import {
   accessTokenExpires,
   accessTokenSecrete,
@@ -90,8 +89,9 @@ const UserSchema = new mongoose.Schema(
     slug:        { type: String, trim: true, lowercase: true },
     // Recognition label shown next to the type on the website, e.g. "Top agent".
     badge:       { type: String, trim: true, default: '', maxlength: 40 },
-    // Stored label only (no payment on the platform). Values: src/lib/ownerProfile.js
-    pricingTier: { type: String, enum: [...PRICING_TIER_VALUES, null], default: null },
+    // Retired in M8 (no pricing anywhere in the product). Existing values stay in the
+    // database untouched; the field is never selected, returned or written.
+    pricingTier: { type: String, select: false },
     // The owner's own website (http/https only), linked from the public profile.
     websiteUrl:  { type: String, trim: true, default: '' },
     // Logo image URL shown on the public profile and listing cards.

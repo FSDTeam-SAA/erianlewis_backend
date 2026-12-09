@@ -42,9 +42,11 @@ const verificationCodeTemplate = (code) => `
 
 export default verificationCodeTemplate;
 
+// Reply to an inquiry. Since M8 replies come from the Alora team (ownerName is the
+// team name). Values are inserted as given: escape user text before calling.
 export const getOwnerReplyTemplate = ({ senderName, ownerName, propertyTitle, replyMessage, originalMessage }) => `
   <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; border: 1px solid #ddd; padding: 24px; border-radius: 10px; background: #f9f9f9;">
-    <h2 style="color: #333;">💬 Reply from Property Owner</h2>
+    <h2 style="color: #333;">💬 Reply to your inquiry</h2>
     <p>Hi <strong>${senderName}</strong>,</p>
     <p><strong>${ownerName}</strong> has replied to your inquiry about <strong>${propertyTitle}</strong>.</p>
 

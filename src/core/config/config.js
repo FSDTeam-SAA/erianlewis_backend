@@ -23,6 +23,8 @@ export const emailAddress = process.env.EMAIL_ADDRESS;
 export const emailPass = process.env.EMAIL_PASS;
 export const emailFrom = process.env.EMAIL_FROM;
 export const adminMail= process.env.ADMIN_EMAIL; 
+// Where new inquiries and viewing requests are announced (comma-separated list allowed).
+export const adminNotificationEmail = process.env.ADMIN_NOTIFICATION_EMAIL || '';
 export const emailTo = process.env.EMAIL_TO;
 
 // Cloudinary config

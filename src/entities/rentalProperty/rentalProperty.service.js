@@ -22,6 +22,16 @@ const withOwner = (property) => {
   return { ...json, owner: ownerSummary(json.createdBy) };
 };
 
+// Owners are contacted through the Alora team only (M8): the public never gets an
+// owner's email or phone. Admins still see them.
+const hideOwnerContact = (listing) => {
+  if (!listing?.createdBy || typeof listing.createdBy !== "object") return listing;
+  const createdBy = { ...listing.createdBy };
+  delete createdBy.email;
+  delete createdBy.phone;
+  return { ...listing, createdBy };
+};
+
 // About 1.1 km: enough for the area, not the house.
 const approx = (value) => (typeof value === "number" ? Math.round(value * 100) / 100 : value);
 
@@ -275,8 +285,11 @@ export const getAllRentalProperties = async ({
     .limit(numericLimit);
 
   const exact = isAdminRole(userRole) || !!userId;
+  const contact = isAdminRole(userRole) || !!userId;
   return {
-    properties: properties.map(withOwner).map((p) => (exact ? p : maskLocation(p))),
+    properties: properties.map(withOwner)
+      .map((p) => (exact ? p : maskLocation(p)))
+      .map((p) => (contact ? p : hideOwnerContact(p))),
     paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
   };
 };
@@ -304,7 +317,8 @@ export const getRentalPropertyById = async (id, userId = null, userRole = null) 
   }
 
   const result = withOwner(property);
-  return canSeeExactLocation(result, userId, userRole) ? result : maskLocation(result);
+  const visible = canSeeExactLocation(result, userId, userRole) ? result : maskLocation(result);
+  return canSeeExactLocation(result, userId, userRole) ? visible : hideOwnerContact(visible);
 };
 
 

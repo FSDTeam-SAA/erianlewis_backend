@@ -131,7 +131,9 @@ describe('admin listing create', () => {
   });
 
   test('only admins can use the admin create and change-owner endpoints', async () => {
-    const { user: landlord, token } = await session('LANDLORD');
+    // Owners cannot sign in at all (M8); a renter stands in for "not an admin".
+    const { token } = await session('USER');
+    const landlord = await createUser({ role: 'LANDLORD' });
     const res = await adminCreate(token, { ...(await listingFields()), ownerId: String(landlord._id) }, 0);
     expect(res.status).toBe(403);
     const listing = await createProperty(landlord);
@@ -190,8 +192,9 @@ describe('update', () => {
     expect(fs.existsSync(fileOf(first.publicId))).toBe(false);
   });
 
-  test('an owner cannot reassign a listing or lift an admin disable; partial updates work', async () => {
-    const { user: landlord, token } = await session('LANDLORD');
+  test('a general update never reassigns the owner; partial updates work', async () => {
+    const { token } = await session('ADMIN');
+    const landlord = await createUser({ role: 'LANDLORD' });
     const other = await createUser({ role: 'LANDLORD' });
     const listing = await createProperty(landlord);
 
@@ -202,11 +205,7 @@ describe('update', () => {
     expect(String(stored.createdBy)).toBe(String(landlord._id));
     expect(stored.basicInformation.propertyTitle).toBe('Renamed');
     expect(stored.location.lat).toBe(25.06); // untouched without a location in the body
-
-    await RentalProperty.updateOne({ _id: listing._id }, { status: 'disabled' });
-    await api().put(`/api/v1/rental-properties/${listing._id}`).set(auth(token)).send({ status: 'active' }).expect(200);
-    stored = await RentalProperty.findById(listing._id);
-    expect(stored.status).toBe('disabled');
+    expect(stored.createdByRole).toBe('LANDLORD');
   });
 });
 
@@ -238,8 +237,9 @@ describe('owner logo upload', () => {
 });
 
 describe('hide exact location', () => {
-  test('public sees an approximate area; owner and admins see the exact pin', async () => {
-    const { user: landlord, token: ownerToken } = await session('LANDLORD');
+  test('public and renters see an approximate area; admins see the exact pin', async () => {
+    const landlord = await createUser({ role: 'LANDLORD' });
+    const { token: renterToken } = await session('USER');
     const { token: adminToken } = await session('ADMIN');
     const listing = await createProperty(landlord, {
       hideExactLocation: true,
@@ -256,14 +256,15 @@ describe('hide exact location', () => {
     const pin = (await api().get('/api/v1/rental-properties/map-pins')).body.data.pins[0];
     expect(pin.location).toMatchObject({ lat: 25.07, lng: -77.35, approximate: true });
 
-    const own = (await api().get(`/api/v1/rental-properties/${listing._id}`).set(auth(ownerToken))).body.data;
-    expect(own.location.lat).toBe(25.06789);
+    const renter = (await api().get(`/api/v1/rental-properties/${listing._id}`).set(auth(renterToken))).body.data;
+    expect(renter.location.lat).toBe(25.07);
     const admin = (await api().get(`/api/v1/rental-properties/${listing._id}`).set(auth(adminToken))).body.data;
     expect(admin.location.address).toBe('12 Hidden Lane');
   });
 
   test('the flag is saved from multipart forms', async () => {
-    const { user: landlord, token } = await session('LANDLORD');
+    const { token } = await session('ADMIN');
+    const landlord = await createUser({ role: 'LANDLORD' });
     const listing = await createProperty(landlord);
     await api().put(`/api/v1/rental-properties/${listing._id}`).set(auth(token)).field('hideExactLocation', 'true').expect(200);
     expect((await RentalProperty.findById(listing._id)).hideExactLocation).toBe(true);
@@ -272,10 +273,11 @@ describe('hide exact location', () => {
   });
 });
 
-describe('retainedPhotoUrls (website owner form)', () => {
+describe('retainedPhotoUrls (listing edit form)', () => {
   test('photos not listed are removed', async () => {
     const { token: adminToken } = await session('ADMIN');
-    const { user: landlord, token } = await session('LANDLORD');
+    const token = adminToken;
+    const landlord = await createUser({ role: 'LANDLORD' });
     const created = await adminCreate(adminToken, { ...(await listingFields()), ownerId: String(landlord._id) }, 2);
     const [keep, drop] = created.body.data.photos;
     createdFiles.push(keep.publicId);
