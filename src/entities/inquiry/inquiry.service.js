@@ -1,9 +1,9 @@
-import { ADMIN_ROLES } from '../../lib/types.js';
+import mongoose from 'mongoose';
 import Inquiry from './inquiry.model.js';
 import RentalProperty from '../rentalProperty/rentalProperty.model.js';
-import User from '../auth/auth.model.js';
-import Settings from '../settings/settings.model.js';
 import sendEmail from '../../lib/sendEmail.js';
+import { clientUrl } from '../../core/config/config.js';
+import { escapeHtml, textToHtml, notifyAdmins } from '../../lib/adminNotifications.js';
 import { getOwnerReplyTemplate } from '../../lib/emailTemplates.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
 import { checkIfCaribbean } from '../../lib/ipLocation.js';
@@ -23,11 +23,9 @@ export const createInquiryService = async (payload, sentBy = null, ip = null) =>
   const property = await RentalProperty.findById(propertyId).populate('address.island', 'name');
   if (!property) throw new Error('Property not found');
 
+  // The owner is stored for reference only; inquiries go to the Alora team (M8).
   const landlordId = property.createdBy;
   if (!landlordId) throw new Error('Property has no owner assigned');
-
-  const landlord = await User.findById(landlordId).select('firstName lastName email');
-  if (!landlord) throw new Error('Landlord not found');
 
   // ── IP check — is the inquirer from the Caribbean? ──────────────────────
   const location = await checkIfCaribbean(ip);
@@ -46,52 +44,37 @@ export const createInquiryService = async (payload, sentBy = null, ip = null) =>
     inquirerCountryCode: location.countryCode,
   });
 
-  // ── Route email based on location ───────────────────────────────────────
-  if (isInternational) {
-    // International inquiry — send to admin/broker
-    const settings = await Settings.findOne({ singleton: true });
-    const adminEmails = [...(settings?.contactSupport?.emailAddresses || [])];
+  const title = property.basicInformation?.propertyTitle || 'Property';
+  const listingUrl = `${clientUrl}/${property.listingType === 'buy' ? 'buy' : 'rentals'}/${property._id}`;
 
-    // Fallback to ADMIN users if no emails configured in settings
-    if (adminEmails.length === 0) {
-      const admins = await User.find({ role: { $in: ADMIN_ROLES }, deletedAt: null }).select('email');
-      admins.forEach(a => adminEmails.push(a.email));
-    }
+  // ── Every inquiry goes to the Alora team only (M8): never to the owner ───
+  notifyAdmins({
+    subject: `${isInternational ? 'International inquiry' : 'New inquiry'} — ${title}`,
+    html: `
+      <h2>New inquiry</h2>
+      <p><strong>Property:</strong> <a href="${escapeHtml(listingUrl)}">${escapeHtml(title)}</a></p>
+      <p><strong>From:</strong> ${escapeHtml(fullName)} (${escapeHtml(email)})</p>
+      <p><strong>Phone:</strong> ${escapeHtml(phone || 'not given')}</p>
+      ${location.country ? `<p><strong>Country:</strong> ${escapeHtml(location.country)}${isInternational ? ' (outside the Caribbean)' : ''}</p>` : ''}
+      <p><strong>Message:</strong><br/>${textToHtml(message)}</p>
+      <p>Open <em>Inquiries</em> in the admin dashboard to reply.</p>
+    `,
+  });
 
-    for (const adminEmail of adminEmails) {
-      sendEmail({
-        to: adminEmail,
-        subject: `🌍 International Inquiry from ${location.country} — ${property.basicInformation?.propertyTitle || 'Property'}`,
-        html: `
-          <h2>International Inquiry Received</h2>
-          <p><strong>From:</strong> ${fullName} (${email})</p>
-          <p><strong>Country:</strong> ${location.country} (${location.countryCode})</p>
-          <p><strong>Property:</strong> ${property.basicInformation?.propertyTitle || 'N/A'}</p>
-          <p><strong>Phone:</strong> ${phone || 'N/A'}</p>
-          <p><strong>Message:</strong></p>
-          <p>${message}</p>
-          <hr/>
-          <p><em>This inquiry was routed to you because the user is outside the Caribbean.</em></p>
-        `,
-      }).catch(err => console.error('International inquiry email error:', err.message));
-    }
-  }
-
-    // ── Send confirmation email to the inquiry submitter ───────────────────
+  // ── Confirmation to the person who asked ─────────────────────────────────
   sendEmail({
     to:      email,
-    subject: `We received your inquiry — ${property.basicInformation?.propertyTitle || 'Property'}`,
+    subject: `We received your inquiry — ${title}`,
     html: `
-      <h2>Hi ${fullName},</h2>
-      <p>Thank you for your inquiry. We have received your message and will get back to you shortly.</p>
-      <p><strong>Property:</strong> ${property.basicInformation?.propertyTitle || 'N/A'}</p>
-      <p><strong>Your Message:</strong></p>
-      <p>${message}</p>
+      <h2>Hi ${escapeHtml(fullName)},</h2>
+      <p>Thank you for your inquiry about <strong>${escapeHtml(title)}</strong>.</p>
+      <p><strong>Your message:</strong><br/>${textToHtml(message)}</p>
       <hr/>
-      <p>Our team will respond to you as soon as possible.</p>
+      <p>Our team will contact you as soon as possible.</p>
+      <p>The Alora team</p>
     `,
   }).catch(err => console.error('Inquiry confirmation email error:', err.message));
- 
+
   return inquiry;
 };
 
@@ -154,8 +137,7 @@ export const replyToInquiryService = async (landlordId, inquiryId, message, isAd
     : { _id: inquiryId, landlord: landlordId };
 
   const inquiry = await Inquiry.findOne(query)
-    .populate('property', 'basicInformation.propertyTitle')
-    .populate('landlord', 'firstName lastName');
+    .populate('property', 'basicInformation.propertyTitle');
 
   if (!inquiry) throw new Error('Inquiry not found');
 
@@ -164,17 +146,17 @@ export const replyToInquiryService = async (landlordId, inquiryId, message, isAd
   await inquiry.save();
 
   const propertyTitle = inquiry.property?.basicInformation?.propertyTitle || 'Property';
-  const ownerName = `${inquiry.landlord.firstName} ${inquiry.landlord.lastName}`;
 
+  // Replies come from the Alora team (M8); the owner's name is not shown.
   sendEmail({
     to: inquiry.email,
-    subject: `Reply from landlord regarding ${propertyTitle}`,
+    subject: `Reply from the Alora team about ${propertyTitle}`,
     html: getOwnerReplyTemplate({
-      senderName: inquiry.fullName,
-      ownerName,
-      propertyTitle,
-      replyMessage: message,
-      originalMessage: inquiry.message
+      senderName: escapeHtml(inquiry.fullName),
+      ownerName: 'The Alora team',
+      propertyTitle: escapeHtml(propertyTitle),
+      replyMessage: textToHtml(message),
+      originalMessage: textToHtml(inquiry.message)
     })
   }).catch(err => console.error('Inquiry reply email error:', err.message));
 
@@ -197,16 +179,32 @@ export const updateInquiryStatusService = async (landlordId, inquiryId, status) 
 // ADMIN — All inquiries + internal notes
 // ─────────────────────────────────────────────
 
-export const adminGetAllInquiriesService = async ({ page = 1, limit = 10, status, propertyId, landlordId }) => {
-  const numericPage = Number(page) || 1;
-  const numericLimit = Number(limit) || 10;
+export const adminGetAllInquiriesService = async ({ page = 1, limit = 10, status, propertyId, landlordId, search }) => {
+  const numericPage = Math.max(Number(page) || 1, 1);
+  const numericLimit = Math.min(Math.max(Number(limit) || 10, 1), 100);
 
-  const filter = {};
-  if (status)     filter.status   = status;
-  if (propertyId) filter.property = propertyId;
-  if (landlordId) filter.landlord = landlordId;
+  const base = {};
+  // ObjectIds are cast here because aggregate() (used for the counts) does not cast.
+  if (propertyId && mongoose.Types.ObjectId.isValid(propertyId)) base.property = new mongoose.Types.ObjectId(String(propertyId));
+  if (landlordId && mongoose.Types.ObjectId.isValid(landlordId)) base.landlord = new mongoose.Types.ObjectId(String(landlordId));
+  const text = String(search || '').trim();
+  if (text) {
+    const regex = { $regex: text.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    const properties = await RentalProperty.find({ 'basicInformation.propertyTitle': regex }).select('_id').limit(200).lean();
+    base.$or = [{ fullName: regex }, { email: regex }, { phone: regex }, { property: { $in: properties.map((p) => p._id) } }];
+  }
+  const filter = { ...base };
+  if (status && INQUIRY_STATUSES.includes(status)) filter.status = status;
 
-  const total = await Inquiry.countDocuments(filter);
+  const [total, grouped] = await Promise.all([
+    Inquiry.countDocuments(filter),
+    Inquiry.aggregate([{ $match: base }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+  ]);
+  const counts = { all: 0, ...Object.fromEntries(INQUIRY_STATUSES.map((s) => [s, 0])) };
+  for (const row of grouped) {
+    if (row._id in counts) counts[row._id] += row.count;
+    counts.all += row.count;
+  }
 
   const inquiries = await Inquiry.find(filter)
     .populate('property', 'basicInformation.propertyTitle location.island listingType')
@@ -218,7 +216,22 @@ export const adminGetAllInquiriesService = async ({ page = 1, limit = 10, status
     .skip((numericPage - 1) * numericLimit)
     .limit(numericLimit);
 
-  return { inquiries, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+  return { inquiries, counts, paginationInfo: createPaginationInfo(numericPage, numericLimit, total) };
+};
+
+export const INQUIRY_STATUSES = Object.freeze(['new', 'read', 'replied', 'closed']);
+
+// Admin status change (recorded in the activity log by the Inquiry audit plugin).
+export const adminUpdateInquiryStatusService = async (inquiryId, status) => {
+  if (!INQUIRY_STATUSES.includes(status)) throw new Error('Invalid status');
+  if (!mongoose.Types.ObjectId.isValid(inquiryId)) throw new Error('Inquiry not found');
+  const inquiry = await Inquiry.findById(inquiryId);
+  if (!inquiry) throw new Error('Inquiry not found');
+  if (inquiry.status !== status) {
+    inquiry.status = status;
+    await inquiry.save();
+  }
+  return inquiry;
 };
 
 export const adminGetInquiryByIdService = async (inquiryId) => {

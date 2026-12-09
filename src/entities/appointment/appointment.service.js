@@ -1,50 +1,6 @@
 import Appointment, { Availability, BlockedDate } from './appointment.model.js';
-import RentalProperty from '../rentalProperty/rentalProperty.model.js';
-import User from '../auth/auth.model.js';
 import sendEmail from '../../lib/sendEmail.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
-
-const parseTimeToMinutes = (value) => {
-  if (!value) return null;
-
-  const normalized = String(value).trim().toUpperCase();
-  const match = normalized.match(/^(\d{1,2}):(\d{2})(?:\s?(AM|PM))?$/);
-  if (!match) return null;
-
-  let hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  const meridiem = match[3];
-
-  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
-
-  if (meridiem) {
-    if (meridiem === 'AM' && hours === 12) hours = 0;
-    if (meridiem === 'PM' && hours !== 12) hours += 12;
-  }
-
-  return hours * 60 + minutes;
-};
-
-const isTimeWithinSlot = (time, slot) => {
-  const timeMinutes = parseTimeToMinutes(time);
-  const startMinutes = parseTimeToMinutes(slot?.start);
-  const endMinutes = parseTimeToMinutes(slot?.end);
-
-  if (
-    timeMinutes === null ||
-    startMinutes === null ||
-    endMinutes === null
-  ) {
-    return time >= slot.start && time < slot.end;
-  }
-
-  // If end is earlier than start, treat the slot as spanning to midnight.
-  if (endMinutes <= startMinutes) {
-    return timeMinutes >= startMinutes || timeMinutes < endMinutes;
-  }
-
-  return timeMinutes >= startMinutes && timeMinutes < endMinutes;
-};
 
 // ─────────────────────────────────────────────
 // AVAILABILITY
@@ -111,89 +67,9 @@ export const deleteBlockedDateService = async (ownerId, blockedDateId) => {
 
 
 // ─────────────────────────────────────────────
-// APPOINTMENTS
+// APPOINTMENTS — owner views (unreachable since M8: owners cannot sign in).
+// New viewing requests: viewingRequest.service.js
 // ─────────────────────────────────────────────
-
-/**
- * Create appointment
- * Validates:
- * - property exists and belongs to an active landlord/agent
- * - date is not blocked
- * - time slot is in owner's availability
- */
-export const createAppointmentService = async (payload, bookedBy = null) => {
-  const { propertyId, date, time, customerName, email, phone, notes } = payload;
-
-  if (!propertyId)    throw new Error('Property is required');
-  if (!date)          throw new Error('Date is required');
-  if (!time)          throw new Error('Time is required');
-  if (!customerName)  throw new Error('Customer name is required');
-  if (!email)         throw new Error('Email is required');
-  if (!phone)         throw new Error('Phone number is required');
-
-  const property = await RentalProperty.findById(propertyId);
-  if (!property) throw new Error('Property not found');
-  if (!property.createdBy) throw new Error("Property has no owner. Please re-create the property while logged in.");
-
-  const ownerId = property.createdBy;
-  const appointmentDate = new Date(date);
-  if (isNaN(appointmentDate.getTime())) throw new Error('Invalid date');
-
-  // Check date not blocked
-  const isBlocked = await BlockedDate.findOne({
-    owner: ownerId,
-    date: {
-      $gte: new Date(appointmentDate.setHours(0, 0, 0, 0)),
-      $lt:  new Date(appointmentDate.setHours(23, 59, 59, 999)),
-    },
-  });
-  if (isBlocked) throw new Error('This date is not available');
-
-  // Check time is in owner availability
-  const dayName = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'][new Date(date).getDay()];
-  const availability = await Availability.findOne({ owner: ownerId });
-
-  if (availability?.schedule?.[dayName]?.length) {
-    const slots = availability.schedule[dayName];
-    const inSlot = slots.some(slot => isTimeWithinSlot(time, slot));
-    if (!inSlot) throw new Error('Selected time is not in available slots for this day');
-  }
-
-  const appointment = await Appointment.create({
-    property: propertyId,
-    owner:    ownerId,
-    bookedBy: bookedBy || null,
-    customerName,
-    email,
-    phone,
-    date: new Date(date),
-    time,
-    notes: notes || '',
-  });
-
-  const populated = await appointment.populate(['property', 'owner']);
-
-  // Notify landlord/agent via email.
-  const owner = await User.findById(ownerId).select('firstName lastName email');
-  if (owner?.email) {
-    sendEmail({
-      to: owner.email,
-      subject: `New appointment booked - ${populated.property?.basicInformation?.propertyTitle || 'Your Property'}`,
-      html: `
-        <h2>New Appointment Booked</h2>
-        <p><strong>Customer:</strong> ${customerName} (${email})</p>
-        <p><strong>Phone:</strong> ${phone}</p>
-        <p><strong>Date:</strong> ${new Date(date).toDateString()}</p>
-        <p><strong>Time:</strong> ${time}</p>
-        <p><strong>Property:</strong> ${populated.property?.basicInformation?.propertyTitle || 'N/A'}</p>
-        ${notes ? `<p><strong>Notes:</strong> ${notes}</p>` : ''}
-      `,
-    }).catch(err => console.error('Appointment notification email error:', err.message));
-  }
-
-  return populated;
-};
-
 
 /**
  * Get appointments for the logged-in owner (landlord/agent)
@@ -241,55 +117,6 @@ export const getMyAppointmentsService = async (ownerId, { page = 1, limit = 10, 
     appointments,
     paginationInfo: createPaginationInfo(numericPage, numericLimit, total),
   };
-};
-
-
-/**
- * Get available time slots for a property on a specific date
- * Used by frontend to populate the time dropdown
- */
-export const getAvailableSlotsService = async (propertyId, date) => {
-  if (!propertyId) throw new Error('Property is required');
-  if (!date)       throw new Error('Date is required');
-
-  const property = await RentalProperty.findById(propertyId);
-  if (!property) throw new Error('Property not found');
-
-  const ownerId = property.createdBy;
-  const d = new Date(date);
-  if (isNaN(d.getTime())) throw new Error('Invalid date');
-
-  // Check if date is blocked
-  const isBlocked = await BlockedDate.findOne({
-    owner: ownerId,
-    date: {
-      $gte: new Date(new Date(date).setHours(0, 0, 0, 0)),
-      $lt:  new Date(new Date(date).setHours(23, 59, 59, 999)),
-    },
-  });
-  if (isBlocked) return { available: false, reason: 'Date is blocked', slots: [] };
-
-  // Get owner availability for this day
-  const dayName = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'][d.getDay()];
-  const availability = await Availability.findOne({ owner: ownerId });
-  const slots = availability?.schedule?.[dayName] || [];
-
-  if (!slots.length) return { available: false, reason: 'No availability set for this day', slots: [] };
-
-  // Get already booked times on this date
-  const booked = await Appointment.find({
-    property: propertyId,
-    status: { $in: ['pending', 'confirmed'] },
-    date: {
-      $gte: new Date(new Date(date).setHours(0, 0, 0, 0)),
-      $lt:  new Date(new Date(date).setHours(23, 59, 59, 999)),
-    },
-  }).select('time');
-
-  const bookedTimes = booked.map(a => a.time);
-  const availableSlots = slots.filter(slot => !bookedTimes.includes(slot.start));
-
-  return { available: true, slots: availableSlots, bookedTimes };
 };
 
 

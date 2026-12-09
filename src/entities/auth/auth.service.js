@@ -4,7 +4,7 @@ import bcrypt from 'bcrypt';
 import { emailExpires, accessTokenSecrete } from '../../core/config/config.js';
 import sendEmail from '../../lib/sendEmail.js';
 import verificationCodeTemplate from '../../lib/emailTemplates.js';
-import RoleType from '../../lib/types.js';
+import RoleType, { isLoginBlockedRole, OWNER_LOGIN_DISABLED_MESSAGE } from '../../lib/types.js';
 import { createSession, rotateSession, revokeAllSessions } from '../../lib/session.js';
 
 // Only renters / buyers can register on the website. Landlord, agency and agent
@@ -106,6 +106,9 @@ export const loginUserService = async ({ email, password }) => {
   // Profile-only accounts (created by an admin, no login) are treated as unknown.
   if (!user || user.loginEnabled === false || !user.password) throw new Error('User not found');
 
+  // Landlords, agencies and agents never sign in (client decision, Dec 8).
+  if (isLoginBlockedRole(user.role)) throw new Error(OWNER_LOGIN_DISABLED_MESSAGE);
+
   const isMatch = await user.comparePassword(user._id, password);
   if (!isMatch) throw new Error('Invalid password');
 
@@ -148,6 +151,7 @@ export const forgetPasswordService = async (email) => {
 
   const user = await User.findOne({ email, deletedAt: null });
   if (!user || user.loginEnabled === false) throw new Error('Invalid email');
+  if (isLoginBlockedRole(user.role)) throw new Error(OWNER_LOGIN_DISABLED_MESSAGE);
 
   const otp        = Math.floor(100000 + Math.random() * 900000);
   const otpExpires = new Date(Date.now() + emailExpires);
@@ -172,6 +176,8 @@ export const verifyCodeService = async ({ email, otp }) => {
 
   const user = await User.findOne({ email });
   if (!user) throw new Error('Invalid email');
+  // A verified code opens a session below, so owner accounts are refused here too.
+  if (isLoginBlockedRole(user.role)) throw new Error(OWNER_LOGIN_DISABLED_MESSAGE);
 
   if (!user.otp || !user.otpExpires) throw new Error('Otp not found');
 
@@ -232,6 +238,7 @@ export const resetPasswordService = async ({ email, newPassword }) => {
 
   const user = await User.findOne({ email, deletedAt: null });
   if (!user || user.loginEnabled === false) throw new Error('Invalid email');
+  if (isLoginBlockedRole(user.role)) throw new Error(OWNER_LOGIN_DISABLED_MESSAGE);
 
   if (!user.otpVerified || !user.resetExpires) throw new Error('otp not cleared');
   if (Date.now() > user.resetExpires.getTime()) throw new Error('Reset session expired');

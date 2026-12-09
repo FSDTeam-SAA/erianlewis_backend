@@ -18,7 +18,12 @@ export const getFavorite = async (req, res, next) => {
     const data = await getFavoriteService(req.user._id, req.params.propertyId);
     return generateResponse(res, 200, true, 'Favorite fetched', data);
   } catch (error) {
-    if (error.message === 'Favorite not found') return generateResponse(res, 404, false, error.message, null);
+    if (error.message === 'Favorite not found') {
+      // ?check=1 asks "is this a favourite?" — answer with data: null instead of a 404,
+      // so the website does not log a failed request for every listing it opens.
+      if (req.query.check === '1') return generateResponse(res, 200, true, 'Not a favorite', null);
+      return generateResponse(res, 404, false, error.message, null);
+    }
     next(error);
   }
 };

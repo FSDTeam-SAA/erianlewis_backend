@@ -29,12 +29,12 @@ const NEW_ADMIN = {
 describe('access', () => {
   test('only the super admin can use /admins', async () => {
     const { token: adminToken } = await session('ADMIN');
-    const { token: landlordToken } = await session('LANDLORD');
+    const { token: renterToken } = await session('USER');
 
     expect((await api().get('/api/v1/admins')).status).toBe(401);
     expect((await api().get('/api/v1/admins').set(auth(adminToken))).status).toBe(403);
     expect((await api().post('/api/v1/admins').set(auth(adminToken)).send(NEW_ADMIN)).status).toBe(403);
-    expect((await api().get('/api/v1/admins').set(auth(landlordToken))).status).toBe(403);
+    expect((await api().get('/api/v1/admins').set(auth(renterToken))).status).toBe(403);
     expect(await User.countDocuments({ email: NEW_ADMIN.email })).toBe(0);
   });
 });
@@ -250,7 +250,10 @@ describe('PUT /user/:id/activate (accounts)', () => {
     const res = await api().put(`/api/v1/user/${landlord._id}/activate`).set(auth(token));
     expect(res.status).toBe(200);
     expect(res.body.data.accountStatus).toBe('active');
-    expect((await login(landlord.email)).res.status).toBe(200);
+    // Active now, but owners never sign in (M8).
+    const after = (await login(landlord.email)).res;
+    expect(after.status).toBe(403);
+    expect(after.body.message).toMatch(/cannot sign in/);
 
     const log = await AuditLog.findOne({ 'entity.id': landlord._id });
     expect(log.entity.type).toBe('landlord');
@@ -271,9 +274,9 @@ describe('PUT /user/:id/activate (accounts)', () => {
     const admin = await createUser({ role: 'ADMIN', accountStatus: 'suspended' });
     expect((await api().put(`/api/v1/user/${admin._id}/activate`).set(auth(token))).status).toBe(403);
 
-    const { token: landlordToken } = await session('LANDLORD');
+    const { token: renterToken } = await session('USER');
     const pending = await createUser({ role: 'LANDLORD', accountStatus: 'pending_payment' });
-    expect((await api().put(`/api/v1/user/${pending._id}/activate`).set(auth(landlordToken))).status).toBe(403);
+    expect((await api().put(`/api/v1/user/${pending._id}/activate`).set(auth(renterToken))).status).toBe(403);
     expect((await User.findById(pending._id)).accountStatus).toBe('pending_payment');
   });
 

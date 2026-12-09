@@ -9,8 +9,6 @@ import { revokeAllSessions } from '../../lib/session.js';
 import { createPaginationInfo } from '../../lib/pagination.js';
 import { storeFile, removeFile, publicIdFromUrl } from '../../lib/storage.js';
 import {
-  PRICING_TIERS,
-  PRICING_TIER_VALUES,
   PUBLIC_PROFILE_ROLES,
   SLUG_PATTERN,
   MAX_SLUG_LENGTH,
@@ -22,8 +20,10 @@ import {
 
 // Landlord, agency and agent profiles, managed by admins.
 //
-// - Profiles created here are profile-only (loginEnabled: false): they cannot log in.
-//   Existing owner accounts keep their login; this module never changes loginEnabled.
+// - Profiles created here are profile-only (loginEnabled: false). Since M8 no owner
+//   account can sign in at all (see OWNER_LOGIN_ENABLED in src/lib/types.js); this
+//   module never changes loginEnabled, so the stored value is kept for the future.
+// - There is no pricing tier (M8). A `pricingTier` sent by an old client is ignored.
 // - Agencies and agents get a public page address (slug).
 // - An agent can be linked to one agency (agencyId).
 // - Delete is a soft delete (deletedAt), refused while the profile still has listings
@@ -63,7 +63,6 @@ const toAdmin = (user, counts = {}) => ({
   bio: user.bio || '',
   slug: user.slug || null,
   badge: user.badge || '',
-  pricingTier: user.pricingTier || null,
   websiteUrl: user.websiteUrl || '',
   logo: user.logo || '',
   profileImage: user.profileImage || '',
@@ -142,14 +141,6 @@ const validateRole = (role) => {
   return role;
 };
 
-const validateTier = (tier) => {
-  if (tier === undefined || tier === null || tier === '') return null;
-  if (!PRICING_TIER_VALUES.includes(tier)) {
-    throw new OwnerProfileError(400, `Pricing tier must be one of: ${PRICING_TIER_VALUES.join(', ')}`);
-  }
-  return tier;
-};
-
 const validateWebsite = (value) => {
   const url = normalizeWebsiteUrl(value);
   if (url === null) throw new OwnerProfileError(400, 'Website must be a valid http(s) address');
@@ -214,11 +205,10 @@ const applyIslands = (user, islandIds) => {
 export const getOwnerProfileOptionsService = () => ({
   roles: OWNER_ROLES,
   publicProfileRoles: PUBLIC_PROFILE_ROLES,
-  pricingTiers: PRICING_TIERS,
 });
 
 export const listOwnerProfilesService = async ({
-  page = 1, limit = 25, role, search, agencyId, island, pricingTier, status,
+  page = 1, limit = 25, role, search, agencyId, island, status,
 } = {}) => {
   const numericPage = Math.max(Number(page) || 1, 1);
   const numericLimit = Math.min(Math.max(Number(limit) || 25, 1), 200);
@@ -226,7 +216,6 @@ export const listOwnerProfilesService = async ({
   const filter = { role: { $in: OWNER_ROLES }, deletedAt: null };
   if (role && isOwnerRole(role)) filter.role = role;
   if (agencyId && isObjectId(agencyId)) filter.agencyId = agencyId;
-  if (pricingTier && PRICING_TIER_VALUES.includes(pricingTier)) filter.pricingTier = pricingTier;
   if (status === 'suspended') filter.accountStatus = 'suspended';
   if (status === 'pending_payment') filter.accountStatus = 'pending_payment';
   if (status === 'active') filter.accountStatus = { $nin: ['suspended', 'pending_payment'] };
@@ -289,7 +278,6 @@ export const createOwnerProfileService = async (body = {}) => {
     phone: text(body.phone, 'phone', { max: MAX_TEXT.phone, label: 'Phone' }),
     bio: text(body.bio, 'bio', { max: MAX_TEXT.bio, label: 'About' }),
     badge: text(body.badge, 'badge', { max: MAX_TEXT.badge, label: 'Badge' }),
-    pricingTier: validateTier(body.pricingTier),
     websiteUrl: validateWebsite(body.websiteUrl),
     logo: validateLogo(body.logo),
     agencyId: agencyId || null,
@@ -345,7 +333,6 @@ export const updateOwnerProfileService = async (id, body = {}) => {
   if (body.phone !== undefined) user.phone = text(body.phone, 'phone', { max: MAX_TEXT.phone, label: 'Phone' });
   if (body.bio !== undefined) user.bio = text(body.bio, 'bio', { max: MAX_TEXT.bio, label: 'About' });
   if (body.badge !== undefined) user.badge = text(body.badge, 'badge', { max: MAX_TEXT.badge, label: 'Badge' });
-  if (body.pricingTier !== undefined) user.pricingTier = validateTier(body.pricingTier);
   if (body.websiteUrl !== undefined) user.websiteUrl = validateWebsite(body.websiteUrl);
   if (body.logo !== undefined) user.logo = validateLogo(body.logo);
   if (body.agencyId !== undefined) {

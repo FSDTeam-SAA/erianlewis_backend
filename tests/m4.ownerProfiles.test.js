@@ -33,10 +33,9 @@ const createProfile = (token, body) => api().post('/api/v1/owner-profiles').set(
 
 describe('access', () => {
   test('owner profile admin API needs an admin', async () => {
-    const { token: landlordToken } = await session('LANDLORD');
     const { token: renterToken } = await session('USER');
     expect((await api().get('/api/v1/owner-profiles')).status).toBe(401);
-    expect((await api().get('/api/v1/owner-profiles').set(auth(landlordToken))).status).toBe(403);
+    expect((await api().get('/api/v1/owner-profiles').set(auth(renterToken))).status).toBe(403);
     expect((await createProfile(renterToken, AGENCY)).status).toBe(403);
     expect(await User.countDocuments({ email: AGENCY.email })).toBe(0);
   });
@@ -46,7 +45,7 @@ describe('access', () => {
       const { token } = await session(role);
       const res = await api().get('/api/v1/owner-profiles/options').set(auth(token));
       expect(res.status).toBe(200);
-      expect(res.body.data.pricingTiers.map((t) => t.value)).toEqual(['basic', 'standard', 'premium']);
+      expect(res.body.data.pricingTiers).toBeUndefined(); // no pricing tier since M8
       expect(res.body.data.roles).toEqual(['LANDLORD', 'AGENCY', 'AGENT']);
     }
   });
@@ -61,11 +60,13 @@ describe('create / edit / delete', () => {
     const p = res.body.data;
     expect(p).toMatchObject({
       role: 'AGENCY', displayName: 'Sunset Realty & Co.', slug: 'sunset-realty-and-co', badge: 'Top agency',
-      pricingTier: 'premium', websiteUrl: 'https://sunset-realty.test/', loginEnabled: false, accountStatus: 'active',
+      websiteUrl: 'https://sunset-realty.test/', loginEnabled: false, accountStatus: 'active',
       listingCount: 0, agentCount: 0,
     });
     expect(p.islands).toEqual([{ _id: String(island._id), name: 'Exuma' }]);
     expect(p.password).toBeUndefined();
+    expect(p.pricingTier).toBeUndefined(); // a tier sent by an old client is ignored (M8)
+    expect((await User.findById(p._id).select('+pricingTier').lean()).pricingTier).toBeUndefined();
 
     // profile-only: no login, no password reset
     const loginRes = await api().post('/api/v1/auth/login').send({ email: AGENCY.email, password: 'anything123' });
@@ -78,13 +79,12 @@ describe('create / edit / delete', () => {
     expect(log.after.password).toBe('[redacted]');
   });
 
-  test('validation: agency name, email, tier, website, slug, duplicates', async () => {
+  test('validation: agency name, email, website, slug, duplicates', async () => {
     const { token } = await session('ADMIN');
     expect((await createProfile(token, { ...AGENCY, agencyName: '' })).body.message).toBe('Agency name is required');
     expect((await createProfile(token, { ...AGENCY, email: 'nope' })).status).toBe(400);
     expect((await createProfile(token, { ...AGENCY, role: 'ADMIN' })).status).toBe(400);
     expect((await createProfile(token, { ...AGENCY, role: 'USER' })).status).toBe(400);
-    expect((await createProfile(token, { ...AGENCY, pricingTier: 'gold' })).status).toBe(400);
     expect((await createProfile(token, { ...AGENCY, websiteUrl: 'javascript:alert(1)' })).status).toBe(400);
     expect((await createProfile(token, { ...AGENCY, logo: 'javascript:alert(1)' })).status).toBe(400);
     expect((await createProfile(token, { ...AGENCY, slug: 'Bad Slug!' })).status).toBe(400);
@@ -134,10 +134,11 @@ describe('create / edit / delete', () => {
     const res = await api().put(`/api/v1/owner-profiles/${agent._id}`).set(auth(token))
       .send({ badge: 'Rising star', pricingTier: 'standard', websiteUrl: 'https://jane.test', slug: 'jane' });
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ badge: 'Rising star', pricingTier: 'standard', slug: 'jane', websiteUrl: 'https://jane.test/' });
+    expect(res.body.data).toMatchObject({ badge: 'Rising star', slug: 'jane', websiteUrl: 'https://jane.test/' });
+    expect(res.body.data.pricingTier).toBeUndefined();
 
     const log = await AuditLog.findOne({ 'entity.id': agent._id, action: 'update' });
-    expect(log.changedFields.sort()).toEqual(['badge', 'pricingTier', 'slug', 'websiteUrl']);
+    expect(log.changedFields.sort()).toEqual(['badge', 'slug', 'websiteUrl']);
     expect(log.before.badge).toBe('');
     expect(log.after.badge).toBe('Rising star');
 
@@ -283,14 +284,12 @@ describe('public profiles and the listing owner filter', () => {
     expect(landlordDetail.body.data.owner).toMatchObject({ role: 'LANDLORD', slug: null, agency: null });
   });
 
-  test('an agency account sees only its own listings in its dashboard list', async () => {
+  test('an agency account cannot sign in to see a dashboard list (M8)', async () => {
     const agencyUser = await createUser({ role: 'AGENCY' });
-    const other = await createUser({ role: 'LANDLORD' });
-    const mine = await createProperty(agencyUser);
-    await createProperty(other);
-    const { accessToken } = await login(agencyUser.email);
-    const res = await api().get('/api/v1/rental-properties').set(auth(accessToken));
-    expect(res.body.data.properties.map((p) => p._id)).toEqual([String(mine._id)]);
+    await createProperty(agencyUser);
+    const { res, accessToken } = await login(agencyUser.email);
+    expect(res.status).toBe(403);
+    expect(accessToken).toBeUndefined();
   });
 });
 

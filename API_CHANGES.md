@@ -253,6 +253,89 @@ pricing tier are **not** public. Deleted and suspended profiles return 404.
 No other API changes: the website uses the M4 / M5 endpoints (`GET /profiles`, `GET /profiles/:slug`,
 the `owner` query on `GET /rental-properties` and `/map-pins`, `hideExactLocation` on listing save).
 
+## M8 — Client decisions of Dec 8: no owner login, no pricing tier, admin-handled viewings
+
+### Owner login removed (landlords, agencies, agents)
+Owners never sign in. One switch controls it: `OWNER_LOGIN_ENABLED` in `src/lib/types.js` (now `false`).
+Every refusal returns **403** with the message *"Landlord, agency and agent accounts cannot sign in. The
+Alora team manages these profiles. Please contact us if you need help."*
+
+| Path | Owner account now gets |
+|---|---|
+| `POST /auth/login` | 403 (checked before the password, so a wrong password gets the same answer) |
+| `GET /auth/google/callback` | redirect to `<FRONTEND_URL>/sign-in?ownerLogin=disabled`, no token |
+| `POST /auth/refresh-access-token` | 403 |
+| `POST /auth/forget-password`, `/auth/verify-code`, `/auth/reset-password` | 403 (a verified code used to open a session) |
+| any endpoint with an access token issued earlier | 403 (`verifyToken`); `optionalAuth` treats the token as a guest |
+
+Renters (`USER`) and admins (`ADMIN`, `SUPER_ADMIN`) are unchanged. Owner accounts, their stored
+`loginEnabled` value, passwords, profiles and listings are kept. Stored sessions are cleared by migration
+`20261209000005-end-owner-sessions` (see MIGRATIONS.md).
+
+**Owner-only endpoints are kept but unreachable** (they need an owner token, which is always refused):
+`GET/POST /appointments/availability`, `GET/POST/DELETE /appointments/blocked-dates`, `GET /appointments/my`,
+`PUT /appointments/:id/status`, `DELETE /appointments/:id`, `GET /inquiries`, `GET /inquiries/:id`,
+`PUT /inquiries/:id/status`, `POST /rental-properties`, `/owner-dashboard/*`. Owners' own edits of
+`PUT/DELETE /rental-properties/:id` are also unreachable; admins still use them. They are left in place
+so a later owner "mini dashboard" can use them again.
+
+### Pricing tier removed
+- `GET /owner-profiles/options` no longer returns `pricingTiers`.
+- Owner profile responses (`GET /owner-profiles`, `GET /owner-profiles/:id`, create, update) no longer
+  include `pricingTier`. A `pricingTier` in a create / update body is ignored (no 400). The
+  `?pricingTier=` list filter is ignored.
+- `users.pricingTier` stays in the database, but the schema marks it `select: false`, so it is
+  never read, returned or written. See MIGRATIONS.md.
+
+### Viewing requests (replace slot booking)
+| Method & path | Access | What it does |
+|---|---|---|
+| `GET /appointments/request/options` | public | `{ statuses, timeWindows }` (`morning`, `afternoon`, `evening`) |
+| `POST /appointments/request` | renter (`USER`) | Body `{ propertyId, date: "YYYY-MM-DD", timeWindow, phone?, message? }`. Name and email come from the account. 400 for a past date (one day of leeway), a date more than 12 months ahead, an unknown time window or a message over 1000 characters; 404 when the listing is not active; 409 when the renter already has an open request for the listing. Returns 201. |
+| `GET /appointments/admin` | admin | List with `?status=`, `?search=` (renter name, email, phone, listing title), `?propertyId=`, `?from=` / `?to=` (preferred date, `YYYY-MM-DD`), `page`, `limit` (max 100). Returns `{ viewingRequests, counts, paginationInfo }`; `counts` has `all` and one per status for the same search / listing / dates. |
+| `GET /appointments/admin/:id` | admin | One request. |
+| `PATCH /appointments/admin/:id` | admin | Body `{ status?, adminNote? }` (note max 2000 characters). Each change is in the activity log as entity `viewing_request`. |
+| `POST /appointments/book`, `GET /appointments/available-slots` | — | **410 Gone** (slot booking against owner availability was retired). |
+
+Statuses: `new → contacted → scheduled → completed` or `cancelled`. Existing appointments are kept as
+they are: a stored `pending` reads as `new` and `confirmed` as `scheduled` (the response has both
+`status` and `storedStatus`, and `source: "slot_booking"` with the old exact `time`). `GET /appointments/all`
+(raw documents) still works for admins.
+
+Response item: `{ _id, status, storedStatus, property: { _id, title, listingType, status }, owner: { _id,
+name, email, phone, role, deleted }, renter: { _id, name, email, phone }, date, timeWindow, time, message,
+adminNote, source, createdAt, updatedAt }`.
+
+New `Appointment` fields: `timeWindow`, `adminNote`. `time`, `phone` and `owner` are no longer required.
+New indexes: `appointments.createdAt`, `appointments.status+date`, `inquiries.createdAt` (created by
+Mongoose on start).
+
+### Inquiries go to the Alora team only
+- `POST /inquiries` now accepts an optional login (`optionalAuth`) and stores `sentBy`. Every inquiry
+  emails the admin team (`ADMIN_NOTIFICATION_EMAIL`) and the sender. The listing owner is never emailed
+  (before, only international inquiries went to admins).
+- New `PATCH /inquiries/admin/:id/status` (admin): body `{ status }`, one of `new`, `read`, `replied`, `closed`.
+  Logged in the activity log (entity `inquiry`), as are notes, replies and deletes.
+- `GET /inquiries/admin/all` takes `?search=` (name, email, phone, listing title) and returns `counts`.
+- `POST /inquiries/:id/reply`: the email is now signed *"The Alora team"*; the owner's name is not shown.
+
+### Owner contact details are not public
+`GET /rental-properties` and `GET /rental-properties/:id` no longer include `createdBy.email` or
+`createdBy.phone` for guests and renters. Admins still get them. The public `owner` summary is unchanged.
+
+### Emails
+To the admin team: new inquiry, new viewing request. To the renter: inquiry received, viewing request
+received ("our team will contact you"). No email to owners. No automatic email when an admin changes a
+status: the team contacts the renter. User-typed text is HTML-escaped in these emails.
+
+### Small fixes found in M8 QA
+- **CORS allows `PATCH`.** Before, the allowed methods were GET, POST, PUT, DELETE and OPTIONS, so a
+  browser could not call any `PATCH` route from another origin (the admin dashboard's status changes
+  failed). `PATCH` is now allowed.
+- **`GET /favorites/:propertyId?check=1`** answers `200` with `data: null` when the listing is not a
+  favourite, instead of `404`. Without `?check=1` the old `404` is unchanged. The website's property
+  page uses `?check=1`, so the browser no longer logs a failed request for each listing a renter opens.
+
 ## Environment variables
 
 | Variable | Project | Status | Purpose |
@@ -266,4 +349,5 @@ the `owner` query on `GET /rental-properties` and `/map-pins`, `hideExactLocatio
 | `STORAGE_DRIVER` | backend | new, optional | `cloudinary` (default) or `local`. `local` keeps uploads in `<backend>/uploads/` and serves them at `<SERVER_URL>/uploads/`; use it while Cloudinary is inactive. On a server, keep `uploads/` on persistent, backed-up storage. |
 | `SERVER_URL` | backend | existing | Public base URL of the backend; used to build local upload URLs. |
 | `NEXT_PUBLIC_SITE_URL` | website | existing, now documented | Public website URL for canonical links, `sitemap.xml` (now lists every agency / agent page) and `robots.txt`. Listed in the new `erianlewis-website/.env.example`. |
+| `ADMIN_NOTIFICATION_EMAIL` | backend | new (M8) | Where every new inquiry and viewing request is emailed. Comma-separated list allowed. When empty: the support emails from the dashboard settings, then every admin account. Listed in the new `erianlewis_backend/.env.example`. |
 | `NEXT_PUBLIC_WEBSITE_URL` | admin dashboard | new, optional | Public website address (e.g. `https://alora.example`). When set, the Owner Profiles page links each agency / agent to its public page. |

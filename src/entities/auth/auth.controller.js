@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { clientUrl, accessTokenSecrete } from '../../core/config/config.js';
 import { generateResponse } from '../../lib/responseFormate.js';
-import { isAdminRole } from '../../lib/types.js';
+import { isAdminRole, isLoginBlockedRole, OWNER_LOGIN_DISABLED_MESSAGE } from '../../lib/types.js';
 import { createSession, revokeSession } from '../../lib/session.js';
 import {
   registerUserService,
@@ -46,6 +46,13 @@ export const googleCallback = async (req, res, next) => {
   const { user, isNew } = req.user; // set by passport strategy
 
   if (!isNew) {
+    // Landlords, agencies and agents never sign in (client decision, Dec 8).
+    if (isLoginBlockedRole(user.role)) {
+      const target = new URL('/sign-in', clientUrl);
+      target.searchParams.set('ownerLogin', 'disabled');
+      return res.redirect(target.toString());
+    }
+
     // Google sign-in is only for accounts that may log in on the website:
     // never admins, deleted or profile-only accounts, suspended or unpaid accounts.
     const blocked =
@@ -100,6 +107,7 @@ export const loginUser = async (req, res, next) => {
     const data = await loginUserService({ email, password });
     return generateResponse(res, 200, true, 'Login successful', data);
   } catch (error) {
+    if (error.message === OWNER_LOGIN_DISABLED_MESSAGE) return generateResponse(res, 403, false, error.message, null);
     if (error.message === 'Email and password are required') return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'User not found')                  return generateResponse(res, 404, false, error.message, null);
     if (error.message === 'Invalid password')                return generateResponse(res, 400, false, error.message, null);
@@ -116,6 +124,7 @@ export const refreshAccessToken = async (req, res, next) => {
     const tokens = await refreshAccessTokenService(refreshToken);
     return generateResponse(res, 200, true, 'Token refreshed', tokens);
   } catch (error) {
+    if (error.message === OWNER_LOGIN_DISABLED_MESSAGE) return generateResponse(res, 403, false, error.message, null);
     if (error.message === 'No refresh token provided') return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'Invalid refresh token')     return generateResponse(res, 400, false, error.message, null);
     next(error);
@@ -128,6 +137,7 @@ export const forgetPassword = async (req, res, next) => {
     await forgetPasswordService(req.body.email);
     return generateResponse(res, 200, true, 'Verification code sent to your email', null);
   } catch (error) {
+    if (error.message === OWNER_LOGIN_DISABLED_MESSAGE) return generateResponse(res, 403, false, error.message, null);
     if (error.message === 'Email is required') return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'Invalid email')     return generateResponse(res, 400, false, error.message, null);
     next(error);
@@ -141,6 +151,7 @@ export const verifyCode = async (req, res, next) => {
     const data = await verifyCodeService({ otp, email });
     return generateResponse(res, 200, true, 'Verification successful', data);
   } catch (error) {
+    if (error.message === OWNER_LOGIN_DISABLED_MESSAGE) return generateResponse(res, 403, false, error.message, null);
     if (error.message === 'Email and otp are required') return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'Invalid email')              return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'Otp not found')              return generateResponse(res, 404, false, error.message, null);
@@ -158,6 +169,7 @@ export const resetPassword = async (req, res, next) => {
     await resetPasswordService({ email, newPassword });
     return generateResponse(res, 200, true, 'Password reset successfully', null);
   } catch (error) {
+    if (error.message === OWNER_LOGIN_DISABLED_MESSAGE) return generateResponse(res, 403, false, error.message, null);
     if (error.message === 'Email and new password are required') return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'Invalid email')                       return generateResponse(res, 400, false, error.message, null);
     if (error.message === 'otp not cleared')                     return generateResponse(res, 403, false, error.message, null);

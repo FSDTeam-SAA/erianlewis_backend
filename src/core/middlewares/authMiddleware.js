@@ -1,7 +1,7 @@
 
 import jwt from 'jsonwebtoken';
 import {accessTokenSecrete} from '../../core/config/config.js';
-import RoleType, { isAdminRole, isOwnerRole } from '../../lib/types.js';
+import RoleType, { isAdminRole, isOwnerRole, isLoginBlockedRole, OWNER_LOGIN_DISABLED_MESSAGE } from '../../lib/types.js';
 import User from '../../entities/auth/auth.model.js';
 import { generateResponse } from '../../lib/responseFormate.js';
 import { setRequestActor } from '../../lib/requestContext.js';
@@ -31,6 +31,11 @@ export const verifyToken = async (req, res, next) => {
 
     if (!user) {
       return generateResponse(res, 401, false, 'User not found', null);
+    }
+
+    // Tokens issued to landlords / agencies / agents before login was turned off stop working.
+    if (isLoginBlockedRole(user.role)) {
+      return generateResponse(res, 403, false, OWNER_LOGIN_DISABLED_MESSAGE, null);
     }
 
     if (user.accountStatus === 'suspended') {
@@ -65,7 +70,7 @@ export const optionalAuth = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, accessTokenSecrete);
     const user = await loadUserForToken(decoded);
-    if (user && user.accountStatus !== 'suspended') {
+    if (user && user.accountStatus !== 'suspended' && !isLoginBlockedRole(user.role)) {
       req.user = user;
       req.sessionId = decoded.sid || null;
       setRequestActor(user, req.sessionId);

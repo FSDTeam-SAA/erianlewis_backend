@@ -11,6 +11,7 @@ import {
   addAdminNoteService,
   deleteAdminNoteService,
   adminDeleteInquiryService,
+  adminUpdateInquiryStatusService,
 } from './inquiry.service.js';
 import { getIpFromRequest } from '../../lib/ipLocation.js';
 
@@ -87,10 +88,21 @@ export const updateInquiryStatus = async (req, res, next) => {
 
 export const adminGetAllInquiries = async (req, res, next) => {
   try {
-    const { page, limit, status, propertyId, landlordId } = req.query;
-    const data = await adminGetAllInquiriesService({ page, limit, status, propertyId, landlordId });
+    const { page, limit, status, propertyId, landlordId, search } = req.query;
+    const data = await adminGetAllInquiriesService({ page, limit, status, propertyId, landlordId, search });
     return generateResponse(res, 200, true, 'All inquiries fetched', data);
   } catch (error) { next(error); }
+};
+
+export const adminUpdateInquiryStatus = async (req, res, next) => {
+  try {
+    const data = await adminUpdateInquiryStatusService(req.params.id, req.body?.status);
+    return generateResponse(res, 200, true, 'Inquiry status updated', data);
+  } catch (error) {
+    if (error.message === 'Invalid status')    return generateResponse(res, 400, false, error.message, null);
+    if (error.message === 'Inquiry not found') return generateResponse(res, 404, false, error.message, null);
+    next(error);
+  }
 };
 
 export const adminGetInquiryById = async (req, res, next) => {
