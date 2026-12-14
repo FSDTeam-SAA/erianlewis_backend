@@ -8,4 +8,8 @@ branch_structure.json
 
 # Files stored by STORAGE_DRIVER=local and multer temp files
 /uploads
-config.bat
+
+# env files (secrets) - restored after malware removed the rule
+.env
+.env.*
+!.env.example
